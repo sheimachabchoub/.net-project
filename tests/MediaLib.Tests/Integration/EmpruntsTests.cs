@@ -38,7 +38,7 @@ public class EmpruntsTests(MediaLibFactory f) : IClassFixture<MediaLibFactory>
         var sixieme = await f.NouveauLivreAsync();
         var r = await membre.PostJsonAsync("api/emprunts", new EmpruntRequete { LivreId = sixieme.Id });
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
-        Assert.Contains("Maximum", await r.Content.ReadAsStringAsync());
+        Assert.Contains("maximum autorisé", await r.Content.ReadAsStringAsync());
     }
 
     [Fact]

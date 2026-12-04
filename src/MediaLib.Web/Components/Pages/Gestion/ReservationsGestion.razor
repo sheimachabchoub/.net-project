@@ -1,0 +1,43 @@
+@page "/gestion/reservations"
+@attribute [Authorize(Roles = Roles.Gestion)]
+@inject ApiClient Api
+
+<PageTitle>Réservations — MediaLib</PageTitle>
+<h1>Files de réservation</h1>
+<p class="discret">Au retour d'un livre, le premier de la file est prévenu et l'exemplaire lui est mis de côté ; passé le délai de retrait, la réservation expire et passe au suivant.</p>
+<Message Erreur="@_erreur" />
+@if (_files is { Count: 0 })
+{
+    <div class="carte">Aucune réservation active.</div>
+}
+@foreach (var f in _files ?? [])
+{
+    <section class="carte">
+        <div class="ligne" style="justify-content:space-between">
+            <h3 style="margin:0"><a href="livres/@f.LivreId">@f.LivreTitre</a></h3>
+            <span class="discret">@f.NbDisponibles exemplaire(s) en rayon</span>
+        </div>
+        <table class="registre" style="margin-top:.6rem">
+            <thead><tr><th>Position</th><th>Adhérent</th><th>Statut</th><th>Réservé le</th><th>À retirer avant</th></tr></thead>
+            <tbody>
+                @foreach (var r in f.Reservations)
+                {
+                    <tr><td>@(r.Position > 0 ? r.Position.ToString() : "—")</td><td>@r.Adherent</td><td><StatutBadge Reservation="r.Statut" /></td>
+                        <td>@r.CreeLe.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td><td>@r.ExpireLe?.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td></tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    private List<FileReservationDto>? _files;
+    private string? _erreur;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var r = await Api.GetAsync<List<FileReservationDto>>("api/gestion/reservations");
+        _files = r.Valeur ?? [];
+        _erreur = r.Erreur;
+    }
+}

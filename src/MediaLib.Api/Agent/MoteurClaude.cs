@@ -19,7 +19,8 @@ public class MoteurClaude(
     ContexteDemandeur contexte,
     IOptions<AgentOptions> options,
     TimeProvider horloge,
-    IWebHostEnvironment env) : IMoteurAgent
+    IWebHostEnvironment env,
+    IHttpClientFactory httpFactory) : IMoteurAgent
 {
     private const int ToursMax = 6;
 
@@ -35,22 +36,30 @@ public class MoteurClaude(
         Outil("chercherReglement", "Cherche dans les documents publiés (règlement, conditions de prêt, FAQ, horaires, charte WhatsApp). Toujours citer la source.",
             new() { ["question"] = P("string", "La question sur le règlement") }, ["question"]),
         Outil("voirMesEmprunts", "Emprunts et réservations du demandeur connecté (identité fournie par le serveur).", new(), []),
-        Outil("preparerReservation", "Prépare une réservation pour le demandeur connecté ; il devra la confirmer.",
-            new() { ["livreId"] = P("integer", "Identifiant du livre") }, ["livreId"]),
+        Outil("preparerReservation", "Prépare la réservation d'un livre indisponible pour le demandeur connecté ; il devra la confirmer avec le lien.",
+            new() { ["livreId"] = P("integer", "Identifiant du livre renvoyé par rechercherLivres") }, ["livreId"]),
+        Outil("preparerEmprunt", "Prépare l'emprunt en ligne d'un livre disponible pour l'adhérent connecté ; il devra le confirmer avec le lien.",
+            new() { ["livreId"] = P("integer", "Identifiant du livre renvoyé par rechercherLivres") }, ["livreId"]),
+        Outil("preparerAnnulationReservation", "Prépare l'annulation d'une réservation de l'adhérent connecté ; il devra la confirmer avec le lien.",
+            new() { ["reservationId"] = P("integer", "Identifiant de la réservation renvoyé par voirMesEmprunts") }, ["reservationId"]),
         Outil("preparerProlongation", "Prépare une demande de prolongation d'un emprunt du demandeur ; un bibliothécaire doit la valider.",
             new() { ["empruntId"] = P("integer", "Identifiant de l'emprunt renvoyé par voirMesEmprunts") }, ["empruntId"]),
         Outil("preparerRelance", "Bibliothécaire uniquement : prépare une relance pour un emprunt ; elle sera envoyée après validation humaine.",
             new() { ["empruntId"] = P("integer", "Identifiant de l'emprunt"), ["texte"] = P("string", "Texte proposé (facultatif)") }, ["empruntId"]),
         Outil("transmettreAuBibliothecaire", "Transmet la conversation à un bibliothécaire humain (contestation, cas non prévu, demande explicite).",
             new() { ["motif"] = P("string", "Motif court"), ["resume"] = P("string", "Résumé de la demande") }, ["motif", "resume"]),
-        Outil("resumerAdherent", "Résumé de situation : le sien pour un membre ; pour un bibliothécaire, un adhérent (par e-mail) ou la situation du jour.",
+        Outil("resumerSituation", "Résumé de situation : le sien pour un membre ; pour un bibliothécaire, un adhérent (par e-mail) ou la situation du jour.",
             new() { ["email"] = P("string", "E-mail de l'adhérent (bibliothécaire uniquement, facultatif)") }, []),
     ];
 
     public async Task<string> RepondreAsync(string question, IReadOnlyList<EchangeHistorique> historique, CancellationToken ct)
     {
         var o = options.Value;
-        var client = new AnthropicClient { ApiKey = o.CleApi, Timeout = TimeSpan.FromSeconds(o.DelaiSecondes), MaxRetries = 1 };
+        // HttpClient fourni par la fabrique : en test, une fausse API du modèle y est branchée.
+        var http = httpFactory.CreateClient("anthropic");
+        var client = string.IsNullOrWhiteSpace(o.UrlApi)
+            ? new AnthropicClient { ApiKey = o.CleApi, Timeout = TimeSpan.FromSeconds(o.DelaiSecondes), MaxRetries = 1, HttpClient = http }
+            : new AnthropicClient { ApiKey = o.CleApi, Timeout = TimeSpan.FromSeconds(o.DelaiSecondes), MaxRetries = 1, HttpClient = http, BaseUrl = o.UrlApi };
 
         List<A.MessageParam> messages = [];
         foreach (var e in historique.TakeLast(10))

@@ -15,7 +15,7 @@ public class CatalogueService(MediaLibDbContext db)
     {
         page = Math.Max(1, page);
         taillePage = Math.Clamp(taillePage, 1, TailleMax);
-        var requete = db.Livres.AsNoTracking().Include(l => l.Auteur).Include(l => l.Categorie).AsQueryable();
+        var requete = db.Livres.AsNoTracking().Include(l => l.Auteur).Include(l => l.Categorie).Include(l => l.Editeur).AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -48,7 +48,7 @@ public class CatalogueService(MediaLibDbContext db)
 
     public async Task<LivreDto> LivreAsync(int id, CancellationToken ct = default)
     {
-        var livre = await db.Livres.AsNoTracking().Include(l => l.Auteur).Include(l => l.Categorie)
+        var livre = await db.Livres.AsNoTracking().Include(l => l.Auteur).Include(l => l.Categorie).Include(l => l.Editeur)
             .FirstOrDefaultAsync(l => l.Id == id, ct) ?? throw new IntrouvableException($"Livre {id} introuvable.");
         return livre.ToDto();
     }
@@ -93,6 +93,7 @@ public class CatalogueService(MediaLibDbContext db)
             throw new RegleMetierException($"L'ISBN {isbn} existe déjà dans le catalogue.");
         if (!await db.Auteurs.AnyAsync(a => a.Id == r.AuteurId, ct)) throw new ArgumentException("Auteur inconnu.");
         if (!await db.Categories.AnyAsync(c => c.Id == r.CategorieId, ct)) throw new ArgumentException("Catégorie inconnue.");
+        if (r.EditeurId is { } editeurId && !await db.Editeurs.AnyAsync(e => e.Id == editeurId, ct)) throw new ArgumentException("Éditeur inconnu.");
         livre.Titre = r.Titre.Trim();
         livre.Isbn = isbn;
         livre.Resume = r.Resume;
@@ -101,6 +102,7 @@ public class CatalogueService(MediaLibDbContext db)
         livre.Couverture = string.IsNullOrWhiteSpace(r.Couverture) ? null : r.Couverture;
         livre.AuteurId = r.AuteurId;
         livre.CategorieId = r.CategorieId;
+        livre.EditeurId = r.EditeurId is > 0 ? r.EditeurId : null;
     }
 
     // ------------------------------------------------------------ Auteurs
@@ -138,6 +140,49 @@ public class CatalogueService(MediaLibDbContext db)
         if (await db.Livres.AnyAsync(l => l.AuteurId == id, ct))
             throw new RegleMetierException("Cet auteur est lié à au moins un livre : suppression interdite.");
         db.Auteurs.Remove(a);
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ------------------------------------------------------------ Éditeurs
+
+    public async Task<List<EditeurDto>> EditeursAsync(CancellationToken ct = default) =>
+        await db.Editeurs.AsNoTracking().OrderBy(e => e.Nom)
+            .Select(e => new EditeurDto(e.Id, e.Nom, e.Pays, e.Adresse, e.Telephone, e.Livres.Count)).ToListAsync(ct);
+
+    public async Task<EditeurDto> EditeurAsync(int id, CancellationToken ct = default) =>
+        await db.Editeurs.AsNoTracking().Where(e => e.Id == id)
+            .Select(e => new EditeurDto(e.Id, e.Nom, e.Pays, e.Adresse, e.Telephone, e.Livres.Count)).FirstOrDefaultAsync(ct)
+        ?? throw new IntrouvableException($"Éditeur {id} introuvable.");
+
+    public async Task<EditeurDto> CreerEditeurAsync(EditeurRequete r, CancellationToken ct = default)
+    {
+        var nom = r.Nom.Trim();
+        if (await db.Editeurs.AnyAsync(e => e.Nom == nom, ct)) throw new RegleMetierException($"L'éditeur « {nom} » existe déjà.");
+        var e = new Editeur { Nom = nom, Pays = r.Pays, Adresse = r.Adresse, Telephone = r.Telephone };
+        db.Editeurs.Add(e);
+        await db.SaveChangesAsync(ct);
+        return await EditeurAsync(e.Id, ct);
+    }
+
+    public async Task<EditeurDto> ModifierEditeurAsync(int id, EditeurRequete r, CancellationToken ct = default)
+    {
+        var e = await db.Editeurs.FindAsync([id], ct) ?? throw new IntrouvableException($"Éditeur {id} introuvable.");
+        var nom = r.Nom.Trim();
+        if (await db.Editeurs.AnyAsync(x => x.Nom == nom && x.Id != id, ct)) throw new RegleMetierException($"L'éditeur « {nom} » existe déjà.");
+        e.Nom = nom;
+        e.Pays = r.Pays;
+        e.Adresse = r.Adresse;
+        e.Telephone = r.Telephone;
+        await db.SaveChangesAsync(ct);
+        return await EditeurAsync(id, ct);
+    }
+
+    public async Task SupprimerEditeurAsync(int id, CancellationToken ct = default)
+    {
+        var e = await db.Editeurs.FindAsync([id], ct) ?? throw new IntrouvableException($"Éditeur {id} introuvable.");
+        if (await db.Livres.AnyAsync(l => l.EditeurId == id, ct))
+            throw new RegleMetierException("Cet éditeur est lié à au moins un livre : suppression interdite.");
+        db.Editeurs.Remove(e);
         await db.SaveChangesAsync(ct);
     }
 

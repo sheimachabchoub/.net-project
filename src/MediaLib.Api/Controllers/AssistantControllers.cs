@@ -27,8 +27,8 @@ public class AgentController(
     TimeProvider horloge) : ControllerBase
 {
     /// <summary>
-    /// Pose une question à l'agent. Anonyme : catalogue et règlement seulement. Connecté : l'identité est celle du jeton,
-    /// jamais un identifiant fourni dans la question.
+    /// Pose une question à l'agent. Anonyme : catalogue et règlement seulement (la conversation est liée à la session du visiteur).
+    /// Connecté : l'identité est celle du jeton, jamais un identifiant fourni dans la question.
     /// </summary>
     [HttpPost("messages")]
     [AllowAnonymous]
@@ -39,25 +39,116 @@ public class AgentController(
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ReponseAgentDto> Poser(QuestionAgentRequete requete, CancellationToken ct)
     {
+        var (conversation, utilisateur, roles) = await PreparerAsync(requete, ct);
+        return await agent.RepondreAsync(conversation, requete.Texte.Trim(), utilisateur, roles, "Assistant Web", ct);
+    }
+
+    /// <summary>
+    /// Même question, réponse au fil de l'eau en NDJSON (une ligne JSON par événement) :
+    /// « debut » tout de suite, puis « texte » × n, puis « fin » avec les liens, les sources et le moteur.
+    /// </summary>
+    [HttpPost("messages/flux")]
+    [AllowAnonymous]
+    [EnableRateLimiting("agent")]
+    [Produces("application/x-ndjson")]
+    [ProducesResponseType<EvenementFlux>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task Flux(QuestionAgentRequete requete, CancellationToken ct)
+    {
+        var (conversation, utilisateur, roles) = await PreparerAsync(requete, ct);
+        Response.ContentType = "application/x-ndjson; charset=utf-8";
+        Response.Headers.CacheControl = "no-cache";
+        await EcrireAsync(new EvenementFlux("debut", conversation.Id), ct);
+        var reponse = await agent.RepondreAsync(conversation, requete.Texte.Trim(), utilisateur, roles, "Assistant Web", ct);
+        foreach (var morceau in Decouper(reponse.Texte))
+            await EcrireAsync(new EvenementFlux("texte", conversation.Id, morceau), ct);
+        await EcrireAsync(new EvenementFlux("fin", conversation.Id, Reponse: reponse), ct);
+    }
+
+    /// <summary>Conversation en cours (celle de l'utilisateur connecté, ou de la session du visiteur) : 204 s'il n'y en a pas.</summary>
+    [HttpGet("conversation-courante")]
+    [AllowAnonymous]
+    [ProducesResponseType<ConversationDetailDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> ConversationCourante([FromQuery] string? session, CancellationToken ct)
+    {
+        var c = await TrouverCouranteAsync(User.IdUtilisateurOuNull(), session, ct);
+        if (c is null) return NoContent();
+        var messages = await db.Messages.Where(m => m.ConversationId == c.Id).OrderBy(m => m.CreeLe).ThenBy(m => m.Id).ToListAsync(ct);
+        return Ok(new ConversationDetailDto(c.ToDto(horloge.Maintenant(), messages.Count), messages.Select(m => m.ToDto()).ToList()));
+    }
+
+    private async Task<(Conversation, Utilisateur?, List<string>)> PreparerAsync(QuestionAgentRequete requete, CancellationToken ct)
+    {
         var id = User.IdUtilisateurOuNull();
+        var session = id is null ? requete.SessionVisiteur : null;
         var utilisateur = id is null ? null : await users.FindByIdAsync(id);
         var roles = utilisateur is null ? [] : (await users.GetRolesAsync(utilisateur)).ToList();
 
         Conversation? conversation = null;
-        if (requete.ConversationId is { } cid)
+        if (requete.Nouvelle)
         {
-            conversation = await db.Conversations.FirstOrDefaultAsync(c => c.Id == cid && c.Canal == Canal.Web && c.UtilisateurId == id, ct)
+            // « Nouvelle conversation » : l'ancienne est close.
+            if (await TrouverCouranteAsync(id, session, ct) is { } ancienne) ancienne.Etat = EtatConversation.Close;
+        }
+        else if (requete.ConversationId is { } cid)
+        {
+            conversation = await db.Conversations.FirstOrDefaultAsync(c => c.Id == cid && c.Canal == Canal.Web && c.UtilisateurId == id
+                                                                            && (id != null || c.SessionId == session), ct)
                 ?? throw new IntrouvableException("Conversation introuvable.");
             if (conversation.Etat == EtatConversation.Close) conversation.Etat = EtatConversation.Agent;
+        }
+        else
+        {
+            conversation = await TrouverCouranteAsync(id, session, ct);
         }
         if (conversation is null)
         {
             var maintenant = horloge.Maintenant();
-            conversation = new Conversation { Canal = Canal.Web, UtilisateurId = id, OuverteLe = maintenant, DerniereActiviteLe = maintenant };
+            conversation = new Conversation { Canal = Canal.Web, UtilisateurId = id, SessionId = session, OuverteLe = maintenant, DerniereActiviteLe = maintenant };
             db.Conversations.Add(conversation);
         }
         await communication.EnregistrerEntrantAsync(conversation, requete.Texte.Trim(), null, ct);
-        return await agent.RepondreAsync(conversation, requete.Texte.Trim(), utilisateur, roles, "Assistant Web", ct);
+        return (conversation, utilisateur, roles);
+    }
+
+    /// <summary>Dernière conversation Web non close : celle de l'utilisateur, ou de la session du visiteur (jamais sans l'une des deux).</summary>
+    private Task<Conversation?> TrouverCouranteAsync(string? utilisateurId, string? session, CancellationToken ct)
+    {
+        if (utilisateurId is null && string.IsNullOrWhiteSpace(session)) return Task.FromResult<Conversation?>(null);
+        var q = db.Conversations.Where(c => c.Canal == Canal.Web && c.Etat != EtatConversation.Close);
+        q = utilisateurId is not null ? q.Where(c => c.UtilisateurId == utilisateurId) : q.Where(c => c.UtilisateurId == null && c.SessionId == session);
+        return q.OrderByDescending(c => c.DerniereActiviteLe).FirstOrDefaultAsync(ct);
+    }
+
+    private async Task EcrireAsync(EvenementFlux evenement, CancellationToken ct)
+    {
+        await Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(evenement, MediaLibJson.Options) + "\n", ct);
+        await Response.Body.FlushAsync(ct);
+    }
+
+    /// <summary>Découpe la réponse en petits morceaux (quelques mots) pour l'affichage progressif.</summary>
+    public static IEnumerable<string> Decouper(string texte)
+    {
+        var morceau = new System.Text.StringBuilder();
+        var mots = 0;
+        foreach (var c in texte)
+        {
+            morceau.Append(c);
+            if (c == ' ' || c == '\n')
+            {
+                mots++;
+                if (mots >= 4)
+                {
+                    yield return morceau.ToString();
+                    morceau.Clear();
+                    mots = 0;
+                }
+            }
+        }
+        if (morceau.Length > 0) yield return morceau.ToString();
     }
 
     /// <summary>Mes conversations avec l'assistant.</summary>
@@ -88,20 +179,26 @@ public class AgentController(
         return new ConversationDetailDto(c.ToDto(horloge.Maintenant(), c.Messages.Count), c.Messages.OrderBy(m => m.CreeLe).ThenBy(m => m.Id).Select(m => m.ToDto()).ToList());
     }
 
-    /// <summary>Confirme une réservation préparée par l'agent (l'adhérent décide).</summary>
+    /// <summary>Une proposition préparée par l'agent (réservation, emprunt en ligne, annulation), visible par son seul propriétaire.</summary>
+    [HttpGet("propositions/{id:int}")]
+    [Authorize(Roles = Roles.Membre)]
+    [ProducesResponseType<PropositionDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<PropositionDto> Proposition(int id, CancellationToken ct) =>
+        await demandes.PropositionAsync(id, User.IdUtilisateur(), horloge.Maintenant(), ct);
+
+    /// <summary>L'adhérent confirme la proposition : l'action est exécutée (règles revérifiées) et la décision passe à « exécutée ».</summary>
     [HttpPost("propositions/{id:int}/confirmer")]
     [Authorize(Roles = Roles.Membre)]
-    [ProducesResponseType<ReservationDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<PropositionResultatDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<ReservationDto> Confirmer(int id, CancellationToken ct)
-    {
-        var r = await demandes.ConfirmerReservationAsync(id, User.IdUtilisateur(), ct);
-        var titre = await db.Livres.Where(l => l.Id == r.LivreId).Select(l => l.Titre).FirstAsync(ct);
-        return new ReservationDto(r.Id, r.LivreId, titre, r.Statut, r.CreeLe, r.ExpireLe, 0);
-    }
+    public async Task<PropositionResultatDto> Confirmer(int id, CancellationToken ct) =>
+        await demandes.ConfirmerPropositionAsync(id, User.IdUtilisateur(), horloge.Maintenant(), ct);
 }
 
 /// <summary>Suivi des conversations (Web, WhatsApp, e-mail) par les bibliothécaires : reprise humaine et réponses.</summary>
@@ -211,10 +308,13 @@ public class DecisionsController(MediaLibDbContext db, ValidationDecisions valid
     [ProducesResponseType<List<DecisionDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<List<DecisionDto>> Lister([FromQuery] StatutDecision? statut, [FromQuery] int limite = 100, CancellationToken ct = default)
+    public async Task<List<DecisionDto>> Lister([FromQuery] StatutDecision? statut, [FromQuery] string? declencheur, [FromQuery] string? action,
+        [FromQuery] int limite = 100, CancellationToken ct = default)
     {
         var q = db.Decisions.Include(d => d.Demandeur).Include(d => d.ValidePar).AsQueryable();
         if (statut is { } s) q = q.Where(d => d.Statut == s);
+        if (!string.IsNullOrWhiteSpace(declencheur)) q = q.Where(d => d.Declencheur.Contains(declencheur));
+        if (!string.IsNullOrWhiteSpace(action)) q = q.Where(d => d.ActionProposee == action);
         var liste = await q.OrderByDescending(d => d.CreeLe).ThenByDescending(d => d.Id).Take(Math.Clamp(limite, 1, 500)).ToListAsync(ct);
         return liste.Select(d => d.ToDto()).ToList();
     }

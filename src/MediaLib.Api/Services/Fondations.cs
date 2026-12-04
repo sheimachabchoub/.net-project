@@ -34,6 +34,10 @@ public class PolitiqueActions
     public const string EmpruntRetour = "emprunt.retour";
     public const string CatalogueModifier = "catalogue.modifier";
     public const string DonneesSupprimer = "donnees.supprimer";
+    public const string EmpruntEnLigne = "emprunt.en_ligne";
+    public const string AnnulationReservation = "reservation.annulation";
+    public const string ResumeQuotidien = "resume.quotidien";
+    public const string PurgeMessages = "purge.messages";
 
     private static readonly Dictionary<string, Classement> Regles = new()
     {
@@ -50,6 +54,12 @@ public class PolitiqueActions
         [MessageLibre] = Classement.ValidationRequise,
         [Prolongation] = Classement.ValidationRequise,
         [Reservation] = Classement.Automatique,
+        // Emprunt en ligne et annulation : préparés par l'agent, confirmés par l'adhérent lui-même.
+        [EmpruntEnLigne] = Classement.Automatique,
+        [AnnulationReservation] = Classement.Automatique,
+        // Tâches du système (planificateur), jamais déclenchées par l'agent.
+        [ResumeQuotidien] = Classement.Automatique,
+        [PurgeMessages] = Classement.Automatique,
         [Escalade] = Classement.Automatique,
         [EmpruntEnregistrer] = Classement.Interdite,
         [EmpruntRetour] = Classement.Interdite,

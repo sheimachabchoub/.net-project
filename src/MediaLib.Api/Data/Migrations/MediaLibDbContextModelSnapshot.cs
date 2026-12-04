@@ -88,6 +88,10 @@ namespace MediaLib.Api.Data.Migrations
                     b.Property<DateTime>("OuverteLe")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SessionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Telephone")
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
@@ -96,6 +100,8 @@ namespace MediaLib.Api.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SessionId");
 
                     b.HasIndex("UtilisateurId");
 
@@ -119,6 +125,10 @@ namespace MediaLib.Api.Data.Migrations
 
                     b.Property<string>("ActionRetenue")
                         .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AppelsJson")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Classement")
@@ -233,6 +243,37 @@ namespace MediaLib.Api.Data.Migrations
                     b.ToTable("Documents");
                 });
 
+            modelBuilder.Entity("MediaLib.Api.Domain.Editeur", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Adresse")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Nom")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Pays")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Telephone")
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Nom")
+                        .IsUnique();
+
+                    b.ToTable("Editeurs");
+                });
+
             modelBuilder.Entity("MediaLib.Api.Domain.Emprunt", b =>
                 {
                     b.Property<int>("Id")
@@ -320,6 +361,9 @@ namespace MediaLib.Api.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("EditeurId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Isbn")
                         .IsRequired()
                         .HasMaxLength(13)
@@ -348,6 +392,8 @@ namespace MediaLib.Api.Data.Migrations
                     b.HasIndex("AuteurId");
 
                     b.HasIndex("CategorieId");
+
+                    b.HasIndex("EditeurId");
 
                     b.HasIndex("Isbn")
                         .IsUnique();
@@ -886,9 +932,16 @@ namespace MediaLib.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("MediaLib.Api.Domain.Editeur", "Editeur")
+                        .WithMany("Livres")
+                        .HasForeignKey("EditeurId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Auteur");
 
                     b.Navigation("Categorie");
+
+                    b.Navigation("Editeur");
                 });
 
             modelBuilder.Entity("MediaLib.Api.Domain.Message", b =>
@@ -1026,6 +1079,11 @@ namespace MediaLib.Api.Data.Migrations
             modelBuilder.Entity("MediaLib.Api.Domain.DocumentConnaissance", b =>
                 {
                     b.Navigation("Fragments");
+                });
+
+            modelBuilder.Entity("MediaLib.Api.Domain.Editeur", b =>
+                {
+                    b.Navigation("Livres");
                 });
 
             modelBuilder.Entity("MediaLib.Api.Domain.Livre", b =>

@@ -9,8 +9,31 @@ namespace MediaLib.Api.Controllers;
 [ApiController]
 [Route("api/livres")]
 [Produces("application/json")]
-public class LivresController(CatalogueService catalogue) : ControllerBase
+public class LivresController(CatalogueService catalogue, EmpruntService emprunts, ReservationService reservations) : ControllerBase
 {
+    /// <summary>
+    /// Ce que l'utilisateur connecté peut faire sur ce livre, avec le motif de refus à afficher sous le bouton grisé.
+    /// Les règles sont de toute façon revérifiées côté serveur au moment de l'emprunt ou de la réservation.
+    /// </summary>
+    [HttpGet("{id:int}/eligibilite")]
+    [Authorize]
+    [ProducesResponseType<EligibiliteDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<EligibiliteDto> Eligibilite(int id, [FromServices] MediaLib.Api.Data.MediaLibDbContext db, CancellationToken ct)
+    {
+        var livre = await db.Livres.FindAsync([id], ct) ?? throw new IntrouvableException($"Livre {id} introuvable.");
+        if (!User.IsInRole(Roles.Membre))
+        {
+            const string motif = "Les bibliothécaires enregistrent les prêts depuis la gestion des emprunts.";
+            return new EligibiliteDto(false, motif, false, motif);
+        }
+        var moi = MediaLib.Api.Auth.Revendications.IdUtilisateur(User);
+        var motifEmprunt = await emprunts.MotifRefusEmpruntAsync(livre, moi, ct);
+        var motifReservation = await reservations.MotifRefusAsync(livre, moi, ct);
+        return new EligibiliteDto(motifEmprunt is null, motifEmprunt, motifReservation is null, motifReservation);
+    }
+
     /// <summary>Recherche par titre / auteur / ISBN, filtre par catégorie, tri et pagination.</summary>
     [HttpGet]
     [AllowAnonymous]
@@ -115,6 +138,60 @@ public class AuteursController(CatalogueService catalogue) : ControllerBase
     public async Task<IActionResult> Supprimer(int id, CancellationToken ct)
     {
         await catalogue.SupprimerAuteurAsync(id, ct);
+        return NoContent();
+    }
+}
+
+/// <summary>Éditeurs (facultatifs sur un livre).</summary>
+[ApiController]
+[Route("api/editeurs")]
+[Produces("application/json")]
+public class EditeursController(CatalogueService catalogue) : ControllerBase
+{
+    /// <summary>Liste des éditeurs.</summary>
+    [HttpGet, AllowAnonymous]
+    [ProducesResponseType<List<EditeurDto>>(StatusCodes.Status200OK)]
+    public async Task<List<EditeurDto>> Lister(CancellationToken ct) => await catalogue.EditeursAsync(ct);
+
+    /// <summary>Détail d'un éditeur.</summary>
+    [HttpGet("{id:int}"), AllowAnonymous]
+    [ProducesResponseType<EditeurDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<EditeurDto> Detail(int id, CancellationToken ct) => await catalogue.EditeurAsync(id, ct);
+
+    /// <summary>Crée un éditeur (nom unique).</summary>
+    [HttpPost, Authorize(Roles = Roles.Gestion)]
+    [ProducesResponseType<EditeurDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<EditeurDto>> Creer(EditeurRequete requete, CancellationToken ct)
+    {
+        var e = await catalogue.CreerEditeurAsync(requete, ct);
+        return CreatedAtAction(nameof(Detail), new { id = e.Id }, e);
+    }
+
+    /// <summary>Modifie un éditeur.</summary>
+    [HttpPut("{id:int}"), Authorize(Roles = Roles.Gestion)]
+    [ProducesResponseType<EditeurDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<EditeurDto> Modifier(int id, EditeurRequete requete, CancellationToken ct) => await catalogue.ModifierEditeurAsync(id, requete, ct);
+
+    /// <summary>Supprime un éditeur (409 s'il est lié à un livre).</summary>
+    [HttpDelete("{id:int}"), Authorize(Roles = Roles.Gestion)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Supprimer(int id, CancellationToken ct)
+    {
+        await catalogue.SupprimerEditeurAsync(id, ct);
         return NoContent();
     }
 }

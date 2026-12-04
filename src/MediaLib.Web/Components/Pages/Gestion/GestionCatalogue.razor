@@ -10,6 +10,7 @@
     <button class="@(_onglet == 0 ? "actif" : "")" @onclick="() => _onglet = 0">Livres</button>
     <button class="@(_onglet == 1 ? "actif" : "")" @onclick="() => _onglet = 1">Auteurs</button>
     <button class="@(_onglet == 2 ? "actif" : "")" @onclick="() => _onglet = 2">Catégories</button>
+    <button class="@(_onglet == 3 ? "actif" : "")" @onclick="() => _onglet = 3">Éditeurs</button>
 </div>
 
 @if (_onglet == 0)
@@ -41,6 +42,13 @@
                             @foreach (var c in _categories) { <option value="@c.Id">@c.Nom</option> }
                         </InputSelect>
                     </div>
+                </div>
+                <div class="champ">
+                    <label for="editeur">Éditeur (facultatif)</label>
+                    <InputSelect id="editeur" @bind-Value="_livre.EditeurId">
+                        <option value="">— aucun —</option>
+                        @foreach (var e in _editeurs) { <option value="@e.Id">@e.Nom</option> }
+                    </InputSelect>
                 </div>
                 <div class="champ"><label for="couv">Couverture (URL, facultatif)</label><InputText id="couv" @bind-Value="_livre.Couverture" /></div>
                 <div class="champ"><label for="resume">Résumé</label><InputTextArea id="resume" @bind-Value="_livre.Resume" /></div>
@@ -111,6 +119,45 @@ else if (_onglet == 1)
         </section>
     </div>
 }
+else if (_onglet == 3)
+{
+    <div class="deux-colonnes">
+        <section class="carte">
+            <h2>@(_editeurId is null ? "Nouvel éditeur" : "Modifier l'éditeur")</h2>
+            <EditForm Model="_editeur" OnValidSubmit="EnregistrerEditeur" FormName="editeur">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="validation-errors" />
+                <div class="champ"><label for="enom">Nom</label><InputText id="enom" @bind-Value="_editeur.Nom" /></div>
+                <div class="champs">
+                    <div class="champ"><label for="epays">Pays</label><InputText id="epays" @bind-Value="_editeur.Pays" /></div>
+                    <div class="champ"><label for="etel">Téléphone</label><InputText id="etel" @bind-Value="_editeur.Telephone" /></div>
+                </div>
+                <div class="champ"><label for="eadr">Adresse</label><InputText id="eadr" @bind-Value="_editeur.Adresse" /></div>
+                <div class="ligne">
+                    <button class="btn btn-principal" type="submit">Enregistrer</button>
+                    <button class="btn btn-contour" type="button" @onclick="() => { _editeur = new(); _editeurId = null; }">Nouveau</button>
+                </div>
+            </EditForm>
+        </section>
+        <section>
+            <table class="registre">
+                <thead><tr><th>Éditeur</th><th>Pays</th><th>Livres</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var e in _editeurs)
+                    {
+                        <tr>
+                            <td>@e.Nom<br /><span class="discret">@e.Adresse</span></td><td>@e.Pays</td><td>@e.NbLivres</td>
+                            <td class="ligne">
+                                <button class="btn btn-contour btn-petit" @onclick="() => { _editeurId = e.Id; _editeur = new EditeurRequete { Nom = e.Nom, Pays = e.Pays, Adresse = e.Adresse, Telephone = e.Telephone }; }">Modifier</button>
+                                <button class="btn btn-contour btn-petit" @onclick='() => Supprimer($"api/editeurs/{e.Id}")'>Supprimer</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </section>
+    </div>
+}
 else
 {
     <div class="deux-colonnes">
@@ -152,6 +199,9 @@ else
     private PageResultat<LivreDto>? _livres;
     private List<AuteurDto> _auteurs = [];
     private List<CategorieDto> _categories = [];
+    private List<EditeurDto> _editeurs = [];
+    private EditeurRequete _editeur = new();
+    private int? _editeurId;
     private LivreRequete _livre = new();
     private AuteurRequete _auteur = new();
     private CategorieRequete _categorie = new();
@@ -169,6 +219,7 @@ else
     {
         _auteurs = (await Api.GetAsync<List<AuteurDto>>("api/auteurs")).Valeur ?? [];
         _categories = (await Api.GetAsync<List<CategorieDto>>("api/categories")).Valeur ?? [];
+        _editeurs = (await Api.GetAsync<List<EditeurDto>>("api/editeurs")).Valeur ?? [];
     }
 
     private async Task ChargerLivres()
@@ -186,7 +237,7 @@ else
     private void EditerLivre(LivreDto l)
     {
         _livreId = l.Id;
-        _livre = new LivreRequete { Titre = l.Titre, Isbn = l.Isbn, Resume = l.Resume, Annee = l.Annee, NbExemplaires = l.NbExemplaires, Couverture = l.Couverture, AuteurId = l.AuteurId, CategorieId = l.CategorieId };
+        _livre = new LivreRequete { Titre = l.Titre, Isbn = l.Isbn, Resume = l.Resume, Annee = l.Annee, NbExemplaires = l.NbExemplaires, Couverture = l.Couverture, AuteurId = l.AuteurId, CategorieId = l.CategorieId, EditeurId = l.EditeurId };
     }
 
     private async Task EnregistrerLivre()
@@ -208,6 +259,13 @@ else
         var r = _categorieId is null ? await Api.PostAsync<CategorieDto>("api/categories", _categorie) : await Api.PutAsync<CategorieDto>($"api/categories/{_categorieId}", _categorie);
         await Bilan(r.Ok, r.Erreur, "Catégorie enregistrée.");
         if (r.Ok) { _categorie = new(); _categorieId = null; }
+    }
+
+    private async Task EnregistrerEditeur()
+    {
+        var r = _editeurId is null ? await Api.PostAsync<EditeurDto>("api/editeurs", _editeur) : await Api.PutAsync<EditeurDto>($"api/editeurs/{_editeurId}", _editeur);
+        await Bilan(r.Ok, r.Erreur, "Éditeur enregistré.");
+        if (r.Ok) { _editeur = new(); _editeurId = null; }
     }
 
     private async Task Supprimer(string url)

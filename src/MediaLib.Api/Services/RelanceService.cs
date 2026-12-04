@@ -97,9 +97,14 @@ public class RelanceService(
     /// <summary>Envoie les relances planifiées ou en échec (réessai) dont le nombre de tentatives n'est pas épuisé.</summary>
     public async Task<(int Envoyees, int EnEchec)> TraiterAsync(CancellationToken ct = default)
     {
-        var ids = await db.Relances
+        var maintenant = horloge.Maintenant();
+        var candidates = await db.Relances
             .Where(r => (r.Statut == StatutRelance.Planifiee || r.Statut == StatutRelance.Echec) && r.Tentatives < regles.Value.TentativesMax)
-            .OrderBy(r => r.PrevueLe).Select(r => r.Id).ToListAsync(ct);
+            .OrderBy(r => r.PrevueLe).Select(r => new { r.Id, r.Statut, r.Tentatives, r.DerniereTentativeLe }).ToListAsync(ct);
+        // Réessai avec une attente croissante : 5, 15, 45 minutes (base × 3^(tentatives - 1)).
+        var ids = candidates.Where(r => r.Statut == StatutRelance.Planifiee || r.DerniereTentativeLe is null
+                                        || r.DerniereTentativeLe.Value.AddMinutes(DelaiReessai(r.Tentatives)) <= maintenant)
+            .Select(r => r.Id).ToList();
         int envoyees = 0, echecs = 0;
         foreach (var id in ids)
         {
@@ -109,6 +114,8 @@ public class RelanceService(
         }
         return (envoyees, echecs);
     }
+
+    public double DelaiReessai(int tentatives) => regles.Value.DelaiReessaiMinutes * Math.Pow(3, Math.Max(0, tentatives - 1));
 
     public async Task<StatutRelance> EnvoyerAsync(int relanceId, CancellationToken ct = default)
     {

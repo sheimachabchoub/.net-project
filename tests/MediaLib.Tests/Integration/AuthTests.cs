@@ -15,7 +15,7 @@ public class AuthTests(MediaLibFactory f) : IClassFixture<MediaLibFactory>
     {
         var email = $"insc-{Guid.NewGuid():N}@test.local";
         var r = await f.CreateClient().PostJsonAsync("api/auth/inscription",
-            new InscriptionRequete { Email = email, Prenom = "Ines", Nom = "Test", MotDePasse = "Bonjour12", ConfirmationMotDePasse = "Bonjour12" });
+            new InscriptionRequete { Email = email, Prenom = "Ines", Nom = "Test", MotDePasse = "Bonjour12", ConfirmationMotDePasse = "Bonjour12", AccepteReglement = true });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         Assert.NotNull(r.Headers.Location);
         Assert.Equal([Roles.Membre], (await r.LireAsync<UtilisateurDto>()).Roles);
@@ -28,7 +28,7 @@ public class AuthTests(MediaLibFactory f) : IClassFixture<MediaLibFactory>
     public async Task Mot_de_passe_trop_faible_400(string mdp)
     {
         var r = await f.CreateClient().PostJsonAsync("api/auth/inscription",
-            new InscriptionRequete { Email = $"x-{Guid.NewGuid():N}@test.local", Prenom = "A", Nom = "B", MotDePasse = mdp, ConfirmationMotDePasse = mdp });
+            new InscriptionRequete { Email = $"x-{Guid.NewGuid():N}@test.local", Prenom = "A", Nom = "B", MotDePasse = mdp, ConfirmationMotDePasse = mdp, AccepteReglement = true });
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
     }
 
@@ -36,7 +36,7 @@ public class AuthTests(MediaLibFactory f) : IClassFixture<MediaLibFactory>
     public async Task Email_deja_utilise_409()
     {
         var r = await f.CreateClient().PostJsonAsync("api/auth/inscription",
-            new InscriptionRequete { Email = ComptesDemo.MembreEmail, Prenom = "A", Nom = "B", MotDePasse = "Bonjour12", ConfirmationMotDePasse = "Bonjour12" });
+            new InscriptionRequete { Email = ComptesDemo.MembreEmail, Prenom = "A", Nom = "B", MotDePasse = "Bonjour12", ConfirmationMotDePasse = "Bonjour12", AccepteReglement = true });
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
     }
 
@@ -83,7 +83,7 @@ public class AuthTests(MediaLibFactory f) : IClassFixture<MediaLibFactory>
     public async Task Verrouillage_apres_5_echecs()
     {
         var email = $"lock-{Guid.NewGuid():N}@test.local";
-        await f.CreateClient().PostJsonAsync("api/auth/inscription", new InscriptionRequete { Email = email, Prenom = "L", Nom = "K", MotDePasse = "Valide123", ConfirmationMotDePasse = "Valide123" });
+        await f.CreateClient().PostJsonAsync("api/auth/inscription", new InscriptionRequete { Email = email, Prenom = "L", Nom = "K", MotDePasse = "Valide123", ConfirmationMotDePasse = "Valide123", AccepteReglement = true });
         for (var i = 0; i < 5; i++)
             Assert.Equal(HttpStatusCode.Unauthorized, (await f.CreateClient().PostJsonAsync("api/auth/connexion", new ConnexionRequete { Email = email, MotDePasse = "Faux12345" })).StatusCode);
         // Même le bon mot de passe est refusé : le compte est verrouillé.

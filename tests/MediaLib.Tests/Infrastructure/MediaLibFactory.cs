@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using MediaLib.Api.Communication;
 using MediaLib.Api.Data;
+using MediaLib.Api.Infrastructure;
 using MediaLib.Api.Domain;
 using MediaLib.Shared;
 using Microsoft.AspNetCore.Hosting;
@@ -27,6 +28,9 @@ public class MediaLibFactory : WebApplicationFactory<Program>
 
     public HorlogeReglable Horloge { get; } = new();
 
+    /// <summary>Fausse API du modèle (format Messages d'Anthropic), branchée si renseignée avant le premier appel.</summary>
+    public FausseApiClaude? FausseApi { get; set; }
+
     /// <summary>Réglages supplémentaires (ex. limites de débit basses pour un test précis).</summary>
     public Dictionary<string, string?> Reglages { get; } = [];
 
@@ -50,7 +54,9 @@ public class MediaLibFactory : WebApplicationFactory<Program>
             ["LimiteDebit:AuthParMinute"] = "10000",
             ["LimiteDebit:AgentParMinute"] = "10000",
             ["Agent:Mode"] = "simule",
-            ["Agent:MessagesParMinute"] = "1000",
+            ["Agent:MessagesParFenetre"] = "1000",
+            ["Demo:HorlogeActive"] = "false",
+            ["Taches:Mode"] = "manuel",
             ["Messagerie:Transport"] = "simule",
             ["WhatsApp:SecretApplication"] = SecretWebhook,
             ["WhatsApp:JetonVerification"] = JetonVerification,
@@ -62,6 +68,10 @@ public class MediaLibFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Horloge);
+            services.RemoveAll<HorlogeAuthentification>();
+            services.AddSingleton(new HorlogeAuthentification(Horloge));
+            if (FausseApi is { } api)
+                services.AddHttpClient("anthropic").ConfigurePrimaryHttpMessageHandler(() => api);
         });
     }
 
@@ -72,6 +82,11 @@ public class MediaLibFactory : WebApplicationFactory<Program>
     }
 
     public BoiteEnvoiSimulee Boite => Services.GetRequiredService<BoiteEnvoiSimulee>();
+
+    public FileEvenementsWhatsApp FileWhatsApp => Services.GetRequiredService<FileEvenementsWhatsApp>();
+
+    /// <summary>Traite les événements WhatsApp mis en file par le webhook (en test, la file n'est pas consommée en arrière-plan).</summary>
+    public Task<int> ViderFileWhatsAppAsync() => FileWhatsApp.ViderAsync(Services.GetRequiredService<IServiceScopeFactory>());
 
     public async Task<T> AvecScopeAsync<T>(Func<IServiceProvider, Task<T>> action)
     {
@@ -109,7 +124,7 @@ public class MediaLibFactory : WebApplicationFactory<Program>
         const string motDePasse = "Secret123";
         var reponse = await CreateClient().PostAsJsonAsync("api/auth/inscription", new InscriptionRequete
         {
-            Email = email, Prenom = prenom ?? "Test", Nom = "Membre", MotDePasse = motDePasse, ConfirmationMotDePasse = motDePasse,
+            Email = email, Prenom = prenom ?? "Test", Nom = "Membre", MotDePasse = motDePasse, ConfirmationMotDePasse = motDePasse, AccepteReglement = true,
         });
         reponse.EnsureSuccessStatusCode();
         var jetons = await ConnecterAsync(email, motDePasse);
@@ -159,4 +174,35 @@ public class HorlogeReglable : TimeProvider
     public void Advance(TimeSpan duree) => _decalage += duree;
 
     public void SetUtcNow(DateTimeOffset _) => _decalage = TimeSpan.Zero;
+}
+
+/// <summary>
+/// Fausse API du modèle (format « Messages » d'Anthropic) : renvoie d'abord un appel d'outil, puis une réponse finale,
+/// et enregistre les requêtes pour vérifier ce qui est réellement envoyé au modèle (consigne, contexte, outils, résultats).
+/// </summary>
+public class FausseApiClaude(params string[] reponses) : HttpMessageHandler
+{
+    private int _index;
+
+    public List<string> Requetes { get; } = [];
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Requetes.Add(request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken));
+        var corps = reponses[Math.Min(_index++, reponses.Length - 1)];
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(corps, System.Text.Encoding.UTF8, "application/json"),
+        };
+    }
+
+    public static string AppelOutil(string nom, string entreeJson) =>
+        "{\"id\":\"msg_01\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-5\","
+        + "\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_01\",\"name\":\"" + nom + "\",\"input\":" + entreeJson + "}],"
+        + "\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":12,\"output_tokens\":8}}";
+
+    public static string Texte(string texte) =>
+        "{\"id\":\"msg_02\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-5\","
+        + "\"content\":[{\"type\":\"text\",\"text\":" + System.Text.Json.JsonSerializer.Serialize(texte) + "}],"
+        + "\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":30,\"output_tokens\":20}}";
 }

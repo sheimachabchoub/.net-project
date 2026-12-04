@@ -1,0 +1,58 @@
+@page "/gestion/adherents/{Id}"
+@attribute [Authorize(Roles = Roles.Gestion)]
+@inject ApiClient Api
+
+<PageTitle>Fiche adhérent — MediaLib</PageTitle>
+<p><a href="gestion/adherents">← Tous les adhérents</a></p>
+<Message Erreur="@_erreur" />
+@if (_fiche is { } f)
+{
+    <h1>@f.Adherent.NomComplet</h1>
+    <p class="discret">@f.Adherent.Email · @(f.Adherent.Telephone ?? "pas de téléphone") · canal préféré : @f.Adherent.CanalPrefere</p>
+    <div class="kpis">
+        <div class="kpi"><strong>@f.Adherent.EmpruntsEnCours</strong>emprunts en cours</div>
+        <div class="kpi" style="border-top-color:var(--terracotta)"><strong>@f.Adherent.Retards</strong>en retard</div>
+        <div class="kpi" style="border-top-color:var(--ardoise)"><strong>@f.Adherent.ReservationsActives</strong>réservations actives</div>
+    </div>
+    <h2>Emprunts</h2>
+    <div class="defilement">
+        <table class="registre">
+            <thead><tr><th>Livre</th><th>Emprunté</th><th>Échéance</th><th>Rendu</th><th>Statut</th></tr></thead>
+            <tbody>
+                @foreach (var e in f.Emprunts)
+                {
+                    <tr><td>@e.LivreTitre</td><td>@e.DateEmprunt.ToString("dd/MM/yyyy")</td><td>@e.DateRetourPrevue.ToString("dd/MM/yyyy")</td>
+                        <td>@e.DateRetourReelle?.ToString("dd/MM/yyyy")</td><td><StatutBadge Emprunt="e.Statut" /></td></tr>
+                }
+                @if (f.Emprunts.Count == 0) { <tr><td colspan="5" class="discret">Aucun emprunt.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+    <h2 style="margin-top:1.4rem">Réservations</h2>
+    <div class="defilement">
+        <table class="registre">
+            <thead><tr><th>Livre</th><th>Statut</th><th>Réservé le</th><th>Position</th></tr></thead>
+            <tbody>
+                @foreach (var r in f.Reservations)
+                {
+                    <tr><td>@r.LivreTitre</td><td><StatutBadge Reservation="r.Statut" /></td><td>@r.CreeLe.ToLocalTime().ToString("dd/MM/yyyy")</td><td>@(r.Position > 0 ? r.Position : "—")</td></tr>
+                }
+                @if (f.Reservations.Count == 0) { <tr><td colspan="4" class="discret">Aucune réservation.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = string.Empty;
+
+    private AdherentDetailDto? _fiche;
+    private string? _erreur;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var r = await Api.GetAsync<AdherentDetailDto>($"api/gestion/adherents/{Uri.EscapeDataString(Id)}");
+        _fiche = r.Valeur;
+        _erreur = r.Erreur;
+    }
+}

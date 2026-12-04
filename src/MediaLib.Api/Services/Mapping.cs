@@ -8,7 +8,8 @@ public static class Mapping
 {
     public static LivreDto ToDto(this Livre l) => new(
         l.Id, l.Titre, l.Isbn, l.Resume, l.Annee, l.NbExemplaires, l.NbDisponibles, l.Couverture,
-        l.AuteurId, l.Auteur?.NomComplet ?? string.Empty, l.CategorieId, l.Categorie?.Nom ?? string.Empty);
+        l.AuteurId, l.Auteur?.NomComplet ?? string.Empty, l.CategorieId, l.Categorie?.Nom ?? string.Empty,
+        l.EditeurId, l.Editeur?.Nom);
 
     public static EmpruntDto ToDto(this Emprunt e, DateOnly aujourdhui, int joursEcheanceProche) => new(
         e.Id, e.LivreId, e.Livre?.Titre ?? string.Empty, e.UtilisateurId, e.Utilisateur?.NomComplet ?? string.Empty,
@@ -31,7 +32,8 @@ public static class Mapping
         JournalDecisions.Lire<List<string>>(d.OutilsJson) ?? [],
         JournalDecisions.Lire<List<SourceDto>>(d.SourcesJson) ?? [],
         d.DonneesJson, d.Statut, d.Resultat, d.ValidePar?.NomComplet, d.Demandeur?.NomComplet,
-        d.EmpruntId, d.ConversationId, d.CreeLe, d.TraiteLe);
+        d.EmpruntId, d.ConversationId, d.CreeLe, d.TraiteLe,
+        JournalDecisions.Lire<List<AppelOutilDto>>(d.AppelsJson) ?? []);
 
     public static DocumentDto ToDto(this DocumentConnaissance d, int nbFragments) => new(
         d.Id, d.Titre, d.Type, d.Version, d.Contenu, d.Statut, d.PublieLe, d.IndexeLe, nbFragments);

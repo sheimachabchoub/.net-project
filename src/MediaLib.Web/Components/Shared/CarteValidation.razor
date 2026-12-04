@@ -1,7 +1,7 @@
 @* Carte de validation bibliothécaire : bordure terracotta, résumé, Approuver / Rejeter / Reprendre la main. *@
 <article class="carte-validation">
     <div class="entete-carte">
-        <strong>@Titre(Decision.ActionProposee)</strong>
+        <a href="gestion/decisions/@Decision.Id" style="color:inherit"><strong>@Titre(Decision.ActionProposee)</strong></a>
         <span class="manuscrit">fiche n°@Decision.Id · @Decision.CreeLe.ToLocalTime().ToString("dd/MM HH:mm")</span>
     </div>
     <div class="discret">Déclencheur : @Decision.Declencheur @(Decision.Demandeur is null ? "" : $"· Adhérent : {Decision.Demandeur}")</div>
@@ -63,6 +63,10 @@
         "notification.reservation" => "Notification de réservation",
         "liaison.whatsapp" => "Liaison WhatsApp",
         "consentement.revoque" => "STOP WhatsApp",
+        "emprunt.en_ligne" => "Emprunt en ligne (à confirmer)",
+        "reservation.annulation" => "Annulation de réservation",
+        "resume.quotidien" => "Résumé quotidien",
+        "purge.messages" => "Purge des messages",
         _ => action,
     };
 }

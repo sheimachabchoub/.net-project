@@ -13,6 +13,19 @@
 </div>
 <Message Erreur="@_erreur" Succes="@_succes" />
 
+<section class="carte" style="margin-bottom:1.2rem">
+    <h2 style="font-size:1.3rem">Prêt au comptoir</h2>
+    <EditForm Model="_comptoir" OnValidSubmit="PreterAuComptoir" FormName="comptoir">
+        <DataAnnotationsValidator />
+        <div class="filtres">
+            <div><label for="c-email">E-mail de l'adhérent</label><InputText id="c-email" type="email" @bind-Value="_comptoir.EmailAdherent" /></div>
+            <div><label for="c-livre">Livre (n°)</label><InputNumber id="c-livre" @bind-Value="_comptoir.LivreId" /></div>
+            <div><button class="btn btn-principal" type="submit">Enregistrer le prêt</button></div>
+        </div>
+        <p class="discret" style="margin:0">Mêmes règles qu'en ligne : 5 emprunts au maximum, aucun livre en retard, un exemplaire disponible.</p>
+    </EditForm>
+</section>
+
 <div class="onglets">
     <button class="@(_retardsSeulement ? "" : "actif")" @onclick="() => Filtrer(false)">Tous les prêts en cours</button>
     <button class="@(_retardsSeulement ? "actif" : "")" @onclick="() => Filtrer(true)">Retards</button>
@@ -74,6 +87,7 @@
 
 @code {
     private List<EmpruntDto>? _enCours;
+    private EmpruntRequete _comptoir = new();
     private List<RelanceDto>? _relances;
     private bool _retardsSeulement, _occupe;
     private string? _erreur, _succes;
@@ -97,6 +111,19 @@
         _erreur = _succes = null;
         var r = await Api.PostAsync<EmpruntDto>($"api/emprunts/{e.Id}/retour");
         if (r.Ok) _succes = $"Retour de « {e.LivreTitre} » enregistré. Les réservations en attente ont été prévenues.";
+        else _erreur = r.Erreur;
+        await Charger();
+    }
+
+    private async Task PreterAuComptoir()
+    {
+        _erreur = _succes = null;
+        var r = await Api.PostAsync<EmpruntDto>("api/emprunts", _comptoir);
+        if (r.Ok)
+        {
+            _succes = $"Prêt enregistré : « {r.Valeur!.LivreTitre} » pour {r.Valeur.UtilisateurNom}, à rendre le {r.Valeur.DateRetourPrevue:dd/MM/yyyy}.";
+            _comptoir = new();
+        }
         else _erreur = r.Erreur;
         await Charger();
     }

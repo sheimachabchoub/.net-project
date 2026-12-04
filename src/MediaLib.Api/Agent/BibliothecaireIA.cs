@@ -24,8 +24,8 @@ public class LimiteurAgent(TimeProvider horloge, IOptions<AgentOptions> options)
         var file = _fenetres.GetOrAdd(demandeur, _ => new Queue<DateTime>());
         lock (file)
         {
-            while (file.Count > 0 && maintenant - file.Peek() >= TimeSpan.FromMinutes(1)) file.Dequeue();
-            if (file.Count >= options.Value.MessagesParMinute) return false;
+            while (file.Count > 0 && maintenant - file.Peek() >= TimeSpan.FromMinutes(options.Value.FenetreMinutes)) file.Dequeue();
+            if (file.Count >= options.Value.MessagesParFenetre) return false;
             file.Enqueue(maintenant);
             return true;
         }
@@ -116,6 +116,7 @@ public class BibliothecaireIA(
         decision.MessageId = message?.Id;
         decision.Motif = question.Length > 500 ? question[..500] : question;
         decision.OutilsJson = JournalDecisions.Json(journalOutils.Outils);
+        decision.AppelsJson = JournalDecisions.Json(journalOutils.Appels);
         decision.SourcesJson = JournalDecisions.Json(journalOutils.Sources);
         decision.Resultat = texte.Length > 4000 ? texte[..4000] : texte;
         decision.ActionRetenue = journalOutils.Escalade ? PolitiqueActions.Escalade : PolitiqueActions.ReponseConversation;
@@ -124,14 +125,14 @@ public class BibliothecaireIA(
         await db.SaveChangesAsync(ct);
 
         return new ReponseAgentDto(conversation.Id, texte, journalOutils.Outils.ToList(), journalOutils.Sources.ToList(),
-            journalOutils.Escalade, moteur, decision.Id, journalOutils.PropositionReservationId);
+            journalOutils.Escalade, moteur, decision.Id, journalOutils.PropositionId, journalOutils.Liens(texte));
     }
 
     private async Task<(string, string)> ProduireAsync(Conversation conversation, string question, CancellationToken ct)
     {
         var cle = contexte.Utilisateur is { } u ? $"adherent-{u.Id}" : $"anonyme-{conversation.Telephone ?? conversation.Id.ToString()}";
         if (!limiteur.AccepterMessage(cle))
-            return ("Vous avez envoyé beaucoup de messages en peu de temps. Merci de patienter une minute avant de réessayer.", Limite);
+            return ($"Vous avez envoyé beaucoup de messages en peu de temps. Merci de patienter quelques minutes avant de réessayer.", Limite);
 
         var historique = await HistoriqueAsync(conversation, ct);
         var secours = MoteurSimuleNom;

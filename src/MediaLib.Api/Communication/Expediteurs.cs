@@ -33,9 +33,9 @@ public static class ModeleMessageExtensions
         {
             ModeleMessage.RappelEcheance => $"Bonjour {P(0)}, le livre « {P(1)} » est à rendre le {P(2)}. Merci de le rapporter à temps.",
             ModeleMessage.RelanceRetardJ1 => $"Bonjour {P(0)}, le livre « {P(1)} » devait être rendu le {P(2)}. Merci de le rapporter dès que possible.",
-            ModeleMessage.RelanceRetardJ7 => $"Bonjour {P(0)}, le livre « {P(1)} » a plus d'une semaine de retard (échéance du {P(2)}). Merci de le rapporter rapidement ou de contacter la bibliothèque.",
-            ModeleMessage.LiaisonConfirmee => $"Bonjour {P(0)}, votre numéro WhatsApp est maintenant lié à votre compte MediaLib. Répondez STOP pour ne plus recevoir de messages.",
-            _ => $"Bonjour {P(0)}, le livre « {P(1)} » que vous avez réservé est disponible. Il vous est réservé jusqu'au {P(2)}.",
+            ModeleMessage.RelanceRetardJ7 => $"Bonjour {P(0)}, le livre « {P(1)} » est en retard depuis le {P(2)}. Merci de le rapporter rapidement ou de contacter la bibliothèque.",
+            ModeleMessage.LiaisonConfirmee => $"Bonjour {P(0)}, votre numéro WhatsApp est lié à votre compte de la bibliothèque. Envoyez STOP à tout moment pour ne plus recevoir de messages.",
+            _ => $"Bonjour {P(0)}, le livre « {P(1)} » que vous avez réservé est disponible. Il est mis de côté pour vous jusqu'au {P(2)}.",
         };
     }
 
@@ -107,7 +107,7 @@ public class ExpediteurSimule(BoiteEnvoiSimulee boite, ILogger<ExpediteurSimule>
             throw new EnvoiException($"Panne simulée du canal {canal}.", boite.EchecDefinitif);
         boite.Envoyes.Enqueue((canal, adresse, message.Contenu));
         logger.LogInformation("[SIMULÉ] {Canal} → {Adresse} : {Contenu}", canal, adresse, message.Contenu);
-        return Task.FromResult(new ResultatEnvoi($"simule-{Guid.NewGuid():N}"));
+        return Task.FromResult(new ResultatEnvoi($"SIMULE-{Guid.NewGuid():N}"));
     }
 }
 

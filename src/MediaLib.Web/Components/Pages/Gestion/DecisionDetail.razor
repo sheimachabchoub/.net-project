@@ -1,0 +1,73 @@
+@page "/gestion/decisions/{Id:int}"
+@attribute [Authorize(Roles = Roles.Gestion)]
+@inject ApiClient Api
+
+<PageTitle>Décision — MediaLib</PageTitle>
+<p><a href="gestion/decisions">← Journal des décisions</a></p>
+<Message Erreur="@_erreur" Succes="@_succes" />
+@if (_d is { } d)
+{
+    <h1>@CarteValidation.Titre(d.ActionProposee)</h1>
+    <div class="deux-colonnes">
+        <section class="carte">
+            <dl class="fiche-technique">
+                <dt>N°</dt><dd>@d.Id</dd>
+                <dt>Déclencheur</dt><dd>@d.Declencheur</dd>
+                <dt>Demandeur</dt><dd>@(d.Demandeur ?? "—")</dd>
+                <dt>Action proposée</dt><dd>@d.ActionProposee</dd>
+                <dt>Action retenue</dt><dd>@(d.ActionRetenue ?? "—")</dd>
+                <dt>Classement</dt><dd>@d.Classement</dd>
+                <dt>Statut</dt><dd>@Libelles.Decision(d.Statut)</dd>
+                <dt>Créée le</dt><dd>@d.CreeLe.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</dd>
+                <dt>Traitée le</dt><dd>@(d.TraiteLe?.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</dd>
+                <dt>Validée par</dt><dd>@(d.Validateur ?? "—")</dd>
+            </dl>
+            <h3>Motif</h3>
+            <p style="white-space:pre-line">@d.Motif</p>
+            <h3>Résultat</h3>
+            <p style="white-space:pre-line">@(d.Resultat ?? "—")</p>
+            @if (d.Statut == StatutDecision.EnAttenteValidation)
+            {
+                <CarteValidation Decision="d" OnValider="Valider" />
+            }
+        </section>
+        <section>
+            <h2>Outils consultés</h2>
+            @foreach (var a in d.Appels ?? [])
+            {
+                <div class="carte"><strong>@a.Nom</strong><div class="arguments">@a.Arguments</div></div>
+            }
+            @if ((d.Appels ?? []).Count == 0) { <p class="discret">Aucun outil appelé.</p> }
+            <h2 style="margin-top:1.2rem">Sources citées</h2>
+            @foreach (var s in d.Sources) { <RagCitationTag Source="s" /> }
+            @if (d.Sources.Count == 0) { <p class="discret">Aucune source.</p> }
+            <h2 style="margin-top:1.2rem">Données</h2>
+            <div class="arguments">@d.Donnees</div>
+            @if (d.ConversationId is { } c) { <p style="margin-top:1rem"><a href="gestion/conversations?id=@c">Voir la conversation</a></p> }
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private DecisionDto? _d;
+    private string? _erreur, _succes;
+
+    protected override Task OnParametersSetAsync() => Charger();
+
+    private async Task Charger()
+    {
+        var r = await Api.GetAsync<DecisionDto>($"api/decisions/{Id}");
+        _d = r.Valeur;
+        _erreur = r.Erreur;
+    }
+
+    private async Task Valider((DecisionDto Decision, bool Approuve, string? Commentaire) v)
+    {
+        var r = await Api.PostAsync<DecisionDto>($"api/decisions/{v.Decision.Id}/{(v.Approuve ? "approuver" : "rejeter")}", new ValidationDecisionRequete { Commentaire = v.Commentaire });
+        _succes = r.Ok ? $"Décision : {Libelles.Decision(r.Valeur!.Statut).ToLowerInvariant()}." : null;
+        _erreur = r.Erreur;
+        await Charger();
+    }
+}

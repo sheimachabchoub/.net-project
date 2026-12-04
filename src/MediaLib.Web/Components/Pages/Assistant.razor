@@ -1,11 +1,12 @@
 @page "/assistant"
 @inject ApiClient Api
+@inject Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedSessionStorage Session
 @using static MediaLib.Web.Components.Shared.Archimede
 
 <PageTitle>Assistant IA — MediaLib</PageTitle>
 <div class="entete-page">
     <h1>Demandez à Archimède</h1>
-    <p>Il cherche dans le catalogue, explique le règlement en citant sa source et, une fois connecté, consulte vos emprunts. Il prépare réservations et prolongations ; c'est vous et le bibliothécaire qui décidez.</p>
+    <p>Il cherche dans le catalogue, explique le règlement en citant sa source et, une fois connecté, consulte vos emprunts. Il prépare réservations, emprunts et prolongations ; c'est vous et le bibliothécaire qui décidez.</p>
 </div>
 
 <div class="assistant">
@@ -14,7 +15,7 @@
     <section class="discussion" aria-label="Discussion avec Archimède">
         <div class="entete-discussion">
             <strong>Conversation</strong>
-            <button class="btn btn-contour btn-petit" type="button" disabled="@(_echanges.Count == 0 || _etat == EtatArchimede.Recherche)" @onclick="NouvelleConversation">Nouvelle conversation</button>
+            <button class="btn btn-contour btn-petit" type="button" disabled="@(_etat == EtatArchimede.Recherche)" @onclick="NouvelleConversation">Nouvelle conversation</button>
         </div>
 
         <div class="fil" aria-live="polite">
@@ -22,29 +23,48 @@
                 <AvatarArchimede />
                 <div class="bulle bulle-agent">Bonjour ! Je suis Archimède. Essayez : « Avez-vous des livres de Jules Verne ? », « Combien de temps puis-je garder un livre ? » ou « Mes emprunts ».</div>
             </div>
+            @foreach (var m in _historique)
+            {
+                @if (m.Sens == Sens.Entrant)
+                {
+                    <div class="bulle bulle-moi">@m.Contenu</div>
+                }
+                else
+                {
+                    <div class="message-agent"><AvatarArchimede /><div class="bulle bulle-agent">@((MarkupString)TexteRiche.EnHtml(m.Contenu))</div></div>
+                }
+            }
             @foreach (var e in _echanges)
             {
                 <div class="bulle bulle-moi">@e.Question</div>
-                @if (e.Reponse is { } r)
+                @if (e.Texte.Length > 0 || e.Reponse is not null)
                 {
                     <div class="message-agent">
                         <AvatarArchimede />
                         <div class="bulle bulle-agent">
-                            @Afficher(r)
-                            @if (r.Sources.Count > 0 || r.Escalade || r.PropositionReservationId is not null || e.Confirmee)
+                            @((MarkupString)TexteRiche.EnHtml(Afficher(e)))
+                            @if (e.Reponse is { } r)
                             {
-                                <div class="meta">
-                                    @foreach (var s in r.Sources.Take(1))
-                                    {
-                                        <RagCitationTag Source="s" />
-                                    }
-                                    @if (r.Escalade) { <span class="badge badge-terracotta">Transmis à un bibliothécaire</span> }
-                                    @if (r.PropositionReservationId is { } p && !e.Confirmee)
-                                    {
-                                        <button class="btn btn-principal btn-petit" @onclick="() => Confirmer(e, p)">Confirmer la réservation</button>
-                                    }
-                                    @if (e.Confirmee) { <span class="badge badge-olive">Réservation confirmée</span> }
-                                </div>
+                                @if (r.Liens is { Count: > 0 } liens)
+                                {
+                                    <div class="liens-reponse">
+                                        @foreach (var l in liens)
+                                        {
+                                            <a class="btn btn-petit @(l.Type == "confirmation" ? "btn-principal" : "btn-contour")" href="@l.Url">@l.Titre</a>
+                                        }
+                                    </div>
+                                }
+                                @if (r.Sources.Count > 0 || r.Escalade)
+                                {
+                                    <div class="meta">
+                                        @foreach (var s in r.Sources.Take(1))
+                                        {
+                                            <RagCitationTag Source="s" />
+                                        }
+                                        @if (r.Escalade) { <span class="badge badge-terracotta">Transmis à un bibliothécaire</span> }
+                                    </div>
+                                }
+                                <div class="meta"><span class="discret">Réponse : @Libelles.Moteur(r.Moteur)</span></div>
                             }
                         </div>
                     </div>
@@ -79,33 +99,64 @@
     private sealed class Echange
     {
         public required string Question { get; init; }
+        public string Texte { get; set; } = string.Empty;
         public ReponseAgentDto? Reponse { get; set; }
-        public bool Confirmee { get; set; }
     }
 
     private readonly List<Echange> _echanges = [];
+    private List<MessageDto> _historique = [];
     private QuestionAgentRequete _question = new();
     private EtatArchimede _etat = EtatArchimede.Repos;
     private int? _conversationId;
+    private string? _session;
+    private bool _nouvelle;
     private bool _repriseHumaine;
     private string? _erreur;
 
-    private Task Envoyer() => Poser(_question.Texte);
+    protected override async Task OnInitializedAsync()
+    {
+        // Identifiant de visiteur gardé pour l'onglet : un visiteur retrouve sa conversation, et lui seul.
+        try
+        {
+            var lu = await Session.GetAsync<string>("medialib.visiteur");
+            _session = lu.Success ? lu.Value : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Security.Cryptography.CryptographicException)
+        {
+            _session = null;
+        }
+        if (_session is null)
+        {
+            _session = Guid.NewGuid().ToString("N");
+            await Session.SetAsync("medialib.visiteur", _session);
+        }
+        var courante = await Api.GetAsync<ConversationDetailDto>($"api/agent/conversation-courante?session={_session}");
+        if (courante.Valeur is { } c)
+        {
+            _conversationId = c.Conversation.Id;
+            _historique = c.Messages.TakeLast(20).ToList();
+            _repriseHumaine = c.Conversation.Etat == EtatConversation.Humain;
+        }
+    }
 
     // La source est déjà affichée en fiche sous la bulle : on retire la ligne « Source : … » du texte.
-    private static string Afficher(ReponseAgentDto r)
+    private static string Afficher(Echange e)
     {
-        if (r.Sources.Count == 0) return r.Texte;
-        var i = r.Texte.LastIndexOf("\n\nSource :", StringComparison.Ordinal);
-        return i > 0 ? r.Texte[..i] : r.Texte;
+        if (e.Reponse is not { Sources.Count: > 0 }) return e.Texte;
+        var i = e.Texte.LastIndexOf("\n\nSource :", StringComparison.Ordinal);
+        return i > 0 ? e.Texte[..i] : e.Texte;
     }
+
+    private Task Envoyer() => Poser(_question.Texte);
 
     private Task Transferer() => Poser("Je veux parler à un bibliothécaire, merci de transmettre ma demande.");
 
     private void NouvelleConversation()
     {
         _echanges.Clear();
+        _historique.Clear();
         _conversationId = null;
+        _nouvelle = true;
         _repriseHumaine = false;
         _erreur = null;
         _etat = EtatArchimede.Repos;
@@ -121,27 +172,36 @@
         _etat = EtatArchimede.Recherche;
         StateHasChanged();
 
-        var r = await Api.PostAsync<ReponseAgentDto>("api/agent/messages", new QuestionAgentRequete { Texte = echange.Question, ConversationId = _conversationId });
-        if (r.Ok)
+        var requete = new QuestionAgentRequete { Texte = echange.Question, ConversationId = _conversationId, SessionVisiteur = _session, Nouvelle = _nouvelle };
+        // La réponse arrive au fil de l'eau : chaque morceau s'affiche dès qu'il est reçu.
+        var erreur = await Api.PostFluxAsync("api/agent/messages/flux", requete, async evt =>
         {
-            echange.Reponse = r.Valeur;
-            _conversationId = r.Valeur!.ConversationId;
-            // L'escalade (ou une reprise déjà faite) met la conversation entre les mains d'un humain.
-            _repriseHumaine = r.Valeur.Escalade || r.Valeur.Moteur == "humain";
-            _etat = EtatArchimede.Pret;
+            switch (evt.Type)
+            {
+                case "debut":
+                    _conversationId = evt.ConversationId;
+                    break;
+                case "texte":
+                    echange.Texte += evt.Contenu;
+                    break;
+                case "fin" when evt.Reponse is { } r:
+                    echange.Reponse = r;
+                    echange.Texte = r.Texte;
+                    _repriseHumaine = r.Escalade || r.Moteur == "humain";
+                    break;
+            }
+            await InvokeAsync(StateHasChanged);
+        });
+        _nouvelle = false;
+        if (erreur is not null)
+        {
+            _echanges.Remove(echange);
+            _erreur = erreur;
+            _etat = EtatArchimede.Repos;
         }
         else
         {
-            _echanges.Remove(echange);
-            _erreur = r.Erreur;
-            _etat = EtatArchimede.Repos;
+            _etat = EtatArchimede.Pret;
         }
-    }
-
-    private async Task Confirmer(Echange e, int propositionId)
-    {
-        var r = await Api.PostAsync<ReservationDto>($"api/agent/propositions/{propositionId}/confirmer");
-        if (r.Ok) e.Confirmee = true;
-        else _erreur = r.Erreur;
     }
 }

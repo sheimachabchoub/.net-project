@@ -11,6 +11,7 @@ public class MediaLibDbContext(DbContextOptions<MediaLibDbContext> options)
     public DbSet<Auteur> Auteurs => Set<Auteur>();
     public DbSet<Categorie> Categories => Set<Categorie>();
     public DbSet<Livre> Livres => Set<Livre>();
+    public DbSet<Editeur> Editeurs => Set<Editeur>();
     public DbSet<Emprunt> Emprunts => Set<Emprunt>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
@@ -64,10 +65,20 @@ public class MediaLibDbContext(DbContextOptions<MediaLibDbContext> options)
             // Restrict : un auteur ou une catégorie liés à un livre ne peuvent pas être supprimés (409 côté API).
             e.HasOne(l => l.Auteur).WithMany(a => a.Livres).HasForeignKey(l => l.AuteurId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(l => l.Categorie).WithMany(c => c.Livres).HasForeignKey(l => l.CategorieId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(l => l.Editeur).WithMany(ed => ed.Livres).HasForeignKey(l => l.EditeurId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_Livre_Disponibles", "NbDisponibles >= 0 AND NbDisponibles <= NbExemplaires");
             });
+        });
+
+        b.Entity<Editeur>(e =>
+        {
+            e.Property(x => x.Nom).HasMaxLength(150).IsRequired();
+            e.HasIndex(x => x.Nom).IsUnique();
+            e.Property(x => x.Pays).HasMaxLength(80);
+            e.Property(x => x.Adresse).HasMaxLength(300);
+            e.Property(x => x.Telephone).HasMaxLength(30);
         });
 
         b.Entity<Emprunt>(e =>
@@ -108,6 +119,8 @@ public class MediaLibDbContext(DbContextOptions<MediaLibDbContext> options)
         b.Entity<Conversation>(e =>
         {
             e.Property(c => c.Telephone).HasMaxLength(20);
+            e.Property(c => c.SessionId).HasMaxLength(64);
+            e.HasIndex(c => c.SessionId);
             e.HasOne(c => c.Utilisateur).WithMany().HasForeignKey(c => c.UtilisateurId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(c => c.Messages).WithOne(m => m.Conversation).HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(c => new { c.Canal, c.UtilisateurId });

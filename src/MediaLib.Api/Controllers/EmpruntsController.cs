@@ -14,7 +14,7 @@ namespace MediaLib.Api.Controllers;
 [Route("api/emprunts")]
 [Authorize]
 [Produces("application/json")]
-public class EmpruntsController(EmpruntService emprunts, DemandesAdherent demandes) : ControllerBase
+public class EmpruntsController(EmpruntService emprunts, DemandesAdherent demandes, Microsoft.AspNetCore.Identity.UserManager<MediaLib.Api.Domain.Utilisateur> users) : ControllerBase
 {
     /// <summary>
     /// Emprunte un livre pour soi (Membre). Un bibliothécaire peut indiquer <c>utilisateurId</c> pour enregistrer un prêt au comptoir.
@@ -30,8 +30,16 @@ public class EmpruntsController(EmpruntService emprunts, DemandesAdherent demand
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<EmpruntDto>> Emprunter(EmpruntRequete requete, CancellationToken ct)
     {
-        // L'identité vient du jeton ; seul un bibliothécaire peut agir pour un autre adhérent.
-        var pour = User.EstGestionnaire() && !string.IsNullOrWhiteSpace(requete.UtilisateurId) ? requete.UtilisateurId : User.IdUtilisateur();
+        // L'identité vient du jeton ; seul un bibliothécaire peut agir pour un autre adhérent (prêt au comptoir).
+        string pour;
+        if (User.EstGestionnaire() && !string.IsNullOrWhiteSpace(requete.UtilisateurId))
+            pour = requete.UtilisateurId;
+        else if (User.EstGestionnaire() && !string.IsNullOrWhiteSpace(requete.EmailAdherent))
+            pour = (await users.FindByEmailAsync(requete.EmailAdherent.Trim()) ?? throw new IntrouvableException("Aucun adhérent avec cet e-mail.")).Id;
+        else if (User.IsInRole(Roles.Membre))
+            pour = User.IdUtilisateur();
+        else
+            throw new RegleMetierException("Les bibliothécaires enregistrent les prêts depuis la gestion des emprunts.");
         var emprunt = await emprunts.EmprunterAsync(requete.LivreId, pour, ct);
         return CreatedAtAction(nameof(Detail), new { id = emprunt.Id }, emprunts.Dto(emprunt));
     }

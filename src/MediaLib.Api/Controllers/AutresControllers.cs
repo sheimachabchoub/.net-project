@@ -167,8 +167,9 @@ public class RelancesController(RelanceService relances, TraitementPlanifie trai
 /// <summary>Webhook WhatsApp Business (Meta) : vérification d'abonnement, messages entrants et statuts.</summary>
 [ApiController]
 [Route("api/webhooks/whatsapp")]
+[Route("webhook/meta")]
 [AllowAnonymous]
-public class WebhookWhatsAppController(AnalyseurWebhookWhatsApp analyseur, TraitementMessageEntrant traitement, ILogger<WebhookWhatsAppController> logger) : ControllerBase
+public class WebhookWhatsAppController(AnalyseurWebhookWhatsApp analyseur, FileEvenementsWhatsApp file, ILogger<WebhookWhatsAppController> logger) : ControllerBase
 {
     /// <summary>Vérification de l'abonnement par Meta (hub.mode, hub.verify_token, hub.challenge).</summary>
     [HttpGet]
@@ -178,7 +179,7 @@ public class WebhookWhatsAppController(AnalyseurWebhookWhatsApp analyseur, Trait
     public IActionResult Verifier([FromQuery(Name = "hub.mode")] string? mode, [FromQuery(Name = "hub.verify_token")] string? jeton, [FromQuery(Name = "hub.challenge")] string? challenge) =>
         analyseur.AbonnementValide(mode, jeton) ? Content(challenge ?? string.Empty, "text/plain") : StatusCode(StatusCodes.Status403Forbidden);
 
-    /// <summary>Réception des événements ; la signature X-Hub-Signature-256 est obligatoire (sinon 403).</summary>
+    /// <summary>Réception des événements : signature X-Hub-Signature-256 obligatoire (sinon 403, rien n'est enregistré), puis mise en file et 200 immédiat.</summary>
     [HttpPost]
     [Consumes("application/json")]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -194,18 +195,15 @@ public class WebhookWhatsAppController(AnalyseurWebhookWhatsApp analyseur, Trait
             logger.LogWarning("Webhook WhatsApp rejeté : signature absente ou invalide.");
             return StatusCode(StatusCodes.Status403Forbidden);
         }
-        List<EvenementMessage> messages;
-        List<EvenementStatut> statuts;
         try
         {
-            (messages, statuts) = analyseur.Analyser(corps);
+            analyseur.Analyser(corps);
         }
         catch (System.Text.Json.JsonException)
         {
             return BadRequest();
         }
-        foreach (var m in messages) await traitement.MessageRecuAsync(m, ct);
-        foreach (var s in statuts) await traitement.StatutRecuAsync(s, ct);
+        file.Ajouter(corps);
         return Ok();
     }
 }

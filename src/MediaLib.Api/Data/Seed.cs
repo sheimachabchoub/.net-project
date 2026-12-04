@@ -16,6 +16,8 @@ public static class ComptesDemo
     public const string BibliothecaireMotDePasse = "Biblio123";
     public const string AdminEmail = "admin@medialib.local";
     public const string AdminMotDePasse = "Admin1234";
+    public const string LecteurEmail = "lecteur@medialib.local";
+    public const string LecteurMotDePasse = "Lecteur123";
 }
 
 /// <summary>Jeu de données initial : 10 auteurs, 5 catégories, 30 livres, 3 comptes, documents de connaissance.</summary>
@@ -35,6 +37,8 @@ public class Seed(
         var membre = await CompteAsync(ComptesDemo.MembreEmail, ComptesDemo.MembreMotDePasse, "Sarra", "Ben Ali", Roles.Membre);
         await CompteAsync(ComptesDemo.BibliothecaireEmail, ComptesDemo.BibliothecaireMotDePasse, "Karim", "Trabelsi", Roles.Bibliothecaire);
         await CompteAsync(ComptesDemo.AdminEmail, ComptesDemo.AdminMotDePasse, "Amel", "Mansour", Roles.Admin);
+        // Second adhérent, sans retard : il peut emprunter pendant la démo (le premier a un livre en retard).
+        await CompteAsync(ComptesDemo.LecteurEmail, ComptesDemo.LecteurMotDePasse, "Youssef", "Gharbi", Roles.Membre);
 
         if (!await db.Livres.AnyAsync(ct))
         {
@@ -43,6 +47,7 @@ public class Seed(
             logger.LogInformation("Catalogue initialisé : {Auteurs} auteurs, {Categories} catégories, {Livres} livres.",
                 await db.Auteurs.CountAsync(ct), await db.Categories.CountAsync(ct), await db.Livres.CountAsync(ct));
         }
+        if (!await db.Editeurs.AnyAsync(ct)) await EditeursAsync(ct);
         if (!await db.Documents.AnyAsync(ct)) await DocumentsAsync(ct);
     }
 
@@ -165,6 +170,23 @@ public class Seed(
             Pret(livres.First(l => l.Titre == "L'Étranger"), 5, 21, false),
             Pret(livres.First(l => l.Titre == "Fondation"), 24, 21, false),       // 3 jours de retard
             Pret(livres.First(l => l.Titre == "Le Petit Prince"), 60, 21, true)); // historique
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Éditeurs de démonstration, attribués aux livres qui n'en ont pas encore.</summary>
+    private async Task EditeursAsync(CancellationToken ct)
+    {
+        Editeur[] editeurs =
+        [
+            new() { Nom = "Gallimard", Pays = "France", Adresse = "5 rue Gaston-Gallimard, Paris" },
+            new() { Nom = "Hachette", Pays = "France", Adresse = "58 rue Jean Bleuzen, Vanves" },
+            new() { Nom = "Flammarion", Pays = "France", Adresse = "82 rue Saint-Lazare, Paris" },
+            new() { Nom = "Le Livre de Poche", Pays = "France", Adresse = "21 rue du Montparnasse, Paris" },
+            new() { Nom = "Cérès Éditions", Pays = "Tunisie", Adresse = "6 rue Alain Savary, Tunis" },
+        ];
+        db.Editeurs.AddRange(editeurs);
+        var livres = await db.Livres.Where(l => l.EditeurId == null).OrderBy(l => l.Id).ToListAsync(ct);
+        for (var i = 0; i < livres.Count; i++) livres[i].Editeur = editeurs[i % editeurs.Length];
         await db.SaveChangesAsync(ct);
     }
 

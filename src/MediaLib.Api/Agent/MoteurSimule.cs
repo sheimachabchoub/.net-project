@@ -38,6 +38,10 @@ public class MoteurSimule(OutilsAgent outils, ContexteDemandeur contexte, Emprun
             return await PreparerRelanceAsync(empruntId, ct);
         if (C(q, @"\bprolong") && C(q, @"\b(mon|ma|mes|le livre|demande|voudrais|veux|pouvez|peux|pourriez|prolonger)\b"))
             return await ProlongerAsync(question, ct);
+        if (C(q, @"\bannul") && C(q, @"\breserv"))
+            return await AnnulerReservationAsync(question, ct);
+        if (C(q, @"\bemprunter\b") && !C(q, @"\b(combien|regle|reglement|comment|duree|temps|garder|maximum|peut on|qui peut)\b"))
+            return await EmprunterAsync(question, ct);
         if (C(q, @"\breserv") && !C(q, @"\b(combien|regle|reglement|comment|delai)\b"))
             return await ReserverAsync(question, ct);
         if (C(q, @"\b(mes (emprunts|prets|livres)|ma situation|quand (dois|faut)|(dois|faut) je rendre|a rendre|rendre mes|mon echeance|mes echeances|suis je en retard)\b"))
@@ -136,6 +140,46 @@ public class MoteurSimule(OutilsAgent outils, ContexteDemandeur contexte, Emprun
         return contexte.Canal == Canal.WhatsApp
             ? $"« {livre.Titre} » n'est pas disponible.{attente} Répondez OUI pour confirmer la réservation."
             : $"« {livre.Titre} » n'est pas disponible.{attente} Confirmez la réservation avec le bouton ci-dessous.";
+    }
+
+    private static readonly string[] MotsEmprunt = ["emprunter", "emprunt", "voudrais", "veux", "aimerais", "souhaite", "pouvez", "pourriez", "livre", "puis"];
+
+    private async Task<string> EmprunterAsync(string question, CancellationToken ct)
+    {
+        if (!contexte.EstIdentifie) return "Connectez-vous pour emprunter un livre.";
+        var resultat = await outils.RechercherLivresAsync(SansMots(question, MotsEmprunt), ct: ct);
+        if (resultat.Total != 1)
+            return resultat.Total == 0
+                ? "Je ne trouve pas ce livre au catalogue. Précisez son titre ?"
+                : "Plusieurs livres correspondent. Lequel voulez-vous emprunter ?\n" + Liste(resultat.Livres);
+        var livre = resultat.Livres[0];
+        var r = JsonSerializer.SerializeToElement(await outils.PreparerEmpruntAsync(livre.Id, ct), MediaLibJson.Options);
+        if (!r.GetProperty("possible").GetBoolean())
+            return $"Emprunt impossible pour « {livre.Titre} » : {Minuscule(r.GetProperty("motif").GetString())}";
+        return contexte.Canal == Canal.WhatsApp
+            ? $"J'ai préparé l'emprunt de « {livre.Titre} ». Confirmez-le depuis le site, rubrique Assistant."
+            : $"J'ai préparé l'emprunt de « {livre.Titre} ». Confirmez-le avec le bouton ci-dessous : il sera à rendre dans {r.GetProperty("dureeJours").GetInt32()} jours.";
+    }
+
+    private async Task<string> AnnulerReservationAsync(string question, CancellationToken ct)
+    {
+        if (!contexte.EstIdentifie) return "Connectez-vous pour gérer vos réservations.";
+        var situation = JsonSerializer.SerializeToElement(await outils.VoirMesEmpruntsAsync(ct), MediaLibJson.Options);
+        var resas = situation.GetProperty("reservations").EnumerateArray()
+            .Select(x => (Id: x.GetProperty("id").GetInt32(), Livre: x.GetProperty("livre").GetString() ?? string.Empty)).ToList();
+        if (resas.Count == 0) return "Vous n'avez aucune réservation active.";
+        var mots = Normaliseur.MotsSignificatifs(question).Except(["annuler", "annulation", "reservation", "reserve", "voudrais", "veux", "livre"]).ToList();
+        var choisies = resas.Where(r => mots.Any(m => Normaliseur.SansAccents(r.Livre).Contains(m))).ToList();
+        if (choisies.Count != 1)
+        {
+            if (resas.Count == 1) choisies = resas;
+            else return "Quelle réservation souhaitez-vous annuler ?\n" + string.Join('\n', resas.Select(r => $"- « {r.Livre} »"));
+        }
+        var cible = choisies[0];
+        var res = JsonSerializer.SerializeToElement(await outils.PreparerAnnulationReservationAsync(cible.Id, ct), MediaLibJson.Options);
+        return res.GetProperty("possible").GetBoolean()
+            ? $"J'ai préparé l'annulation de votre réservation de « {cible.Livre} ». Confirmez-la avec le bouton ci-dessous."
+            : "Annulation impossible : " + res.GetProperty("motif").GetString();
     }
 
     private async Task<string> ReglementAsync(string question, CancellationToken ct)

@@ -1,0 +1,27 @@
+@inject ApiClient Api
+@implements IDisposable
+
+@* Bandeau jaune quand la date de l'application est simulée (démonstration des relances). *@
+@if (_etat is { DateSimulee: true } e)
+{
+    <div class="bandeau-date" role="status">
+        Date simulée pour la démonstration : <strong>@e.Maintenant.ToLocalTime().ToString("dddd d MMMM yyyy", Culture)</strong>
+    </div>
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Culture = new("fr-FR");
+    private DateDemoDto? _etat;
+    private Timer? _minuterie;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Charger();
+        // La date peut changer pendant la démo (commande demo:date) : on la relit chaque minute.
+        _minuterie = new Timer(_ => InvokeAsync(async () => { await Charger(); StateHasChanged(); }), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    }
+
+    private async Task Charger() => _etat = (await Api.GetAsync<DateDemoDto>("api/demo/date")).Valeur;
+
+    public void Dispose() => _minuterie?.Dispose();
+}

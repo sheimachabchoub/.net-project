@@ -152,7 +152,7 @@ public class ServiceCommunication(
         try
         {
             ResultatEnvoi resultat;
-            if (EstSimule)
+            if (EstSimule || options.Value.CanauxSimules.Contains(message.Canal.ToString(), StringComparer.OrdinalIgnoreCase))
                 resultat = await simule.EnvoyerAsync(message.Canal, message, destinataire, ct);
             else
             {

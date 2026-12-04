@@ -292,3 +292,16 @@ table.registre { width: 100%; border-collapse: collapse; background: var(--papie
 #blazor-error-ui .dismiss { cursor: pointer; position: absolute; right: .75rem; top: .5rem; }
 .blazor-error-boundary { background: var(--terracotta); padding: 1rem; color: white; }
 .blazor-error-boundary::after { content: "Une erreur est survenue."; }
+
+/* ------------------------------------------------------------ portage Symfony : bandeau, étagère, liens, propositions */
+.bandeau-date { background: #F3D9A4; color: var(--brun); text-align: center; padding: .45rem 1rem; font-size: .9rem; border-bottom: 1px solid var(--dore); }
+.etagere-dos { display: flex; align-items: flex-end; gap: 4px; padding: 1rem 1rem 0; min-height: 210px; overflow-x: auto;
+    border-bottom: 10px solid #6B4C3B; border-radius: 4px; background: linear-gradient(var(--parchemin), #E2CDA9); }
+.dos { flex: none; width: 42px; border-radius: 3px 3px 0 0; color: var(--creme); text-decoration: none; display: flex; align-items: center; justify-content: center;
+    writing-mode: vertical-rl; transform: rotate(180deg); font-family: var(--titre); font-weight: 600; font-size: .95rem; padding: .6rem .2rem;
+    box-shadow: inset -3px 0 0 rgba(0, 0, 0, .18), inset 2px 0 0 rgba(255, 255, 255, .12); transition: transform .25s var(--courbe); white-space: nowrap; overflow: hidden; }
+.dos:hover, .dos:focus-visible { transform: rotate(180deg) translateY(14px); color: #fff; }
+.liens-reponse { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
+.motif-refus { color: var(--terracotta-fonce); font-size: .85rem; margin: .35rem 0 0; }
+.filtres { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; margin-bottom: 1rem; }
+.arguments { font-family: ui-monospace, monospace; font-size: .8rem; background: var(--creme); padding: .3rem .5rem; border-radius: 6px; word-break: break-word; }

@@ -1,0 +1,80 @@
+@page "/gestion"
+@attribute [Authorize(Roles = Roles.Gestion)]
+@inject ApiClient Api
+
+<PageTitle>Tableau de bord — MediaLib</PageTitle>
+<h1>Tableau de bord</h1>
+<Message Erreur="@_erreur" />
+
+@if (_t is { } t)
+{
+    <div class="kpis">
+        <a class="kpi" href="gestion/emprunts" style="text-decoration:none"><strong>@t.Compteurs.EmpruntsEnCours</strong>emprunts en cours</a>
+        <a class="kpi" href="gestion/emprunts" style="text-decoration:none;border-top-color:var(--terracotta)"><strong>@t.Compteurs.Retards</strong>en retard</a>
+        <div class="kpi"><strong>@t.Compteurs.EcheancesProches</strong>échéances proches</div>
+        <a class="kpi" href="gestion/reservations" style="text-decoration:none;border-top-color:var(--ardoise)"><strong>@t.Compteurs.ReservationsActives</strong>réservations actives</a>
+        <a class="kpi" href="gestion/decisions" style="text-decoration:none"><strong>@t.Compteurs.DecisionsEnAttente</strong>décisions à valider</a>
+        <a class="kpi" href="gestion/conversations" style="text-decoration:none"><strong>@t.Compteurs.ConversationsHumain</strong>conversations à reprendre</a>
+    </div>
+
+    <div class="deux-colonnes">
+        <section class="carte">
+            <h2>Résumé quotidien</h2>
+            @if (t.DernierResume is null)
+            {
+                <p class="discret">Aucun résumé pour l'instant : il est publié chaque jour à 8 h 30.</p>
+            }
+            else
+            {
+                <p class="discret">Publié le @t.DernierResumeLe?.ToLocalTime().ToString("dd/MM/yyyy à HH:mm")</p>
+                <p style="white-space:pre-line">@t.DernierResume</p>
+            }
+            <button class="btn btn-contour btn-petit" disabled="@_occupe" @onclick="Resume">Publier un résumé maintenant</button>
+        </section>
+        <section>
+            <h2>Derniers messages</h2>
+            <div class="defilement">
+                <table class="registre">
+                    <thead><tr><th>Date</th><th>Canal</th><th>Avec</th><th>Message</th><th>Statut</th></tr></thead>
+                    <tbody>
+                        @foreach (var m in t.DerniersMessages)
+                        {
+                            <tr>
+                                <td>@m.CreeLe.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                                <td><CanalPastille Canal="m.Canal" /> @(m.Sens == Sens.Entrant ? "reçu" : "envoyé")</td>
+                                <td><a href="gestion/conversations?id=@m.ConversationId">@m.Correspondant</a></td>
+                                <td>@m.Contenu</td>
+                                <td><span class="badge @(m.Statut == StatutMessage.Echec ? "badge-terracotta" : "badge-brun")">@m.Statut</span></td>
+                            </tr>
+                        }
+                        @if (t.DerniersMessages.Count == 0) { <tr><td colspan="5" class="discret">Aucun message.</td></tr> }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+}
+
+@code {
+    private TableauDeBordDto? _t;
+    private string? _erreur;
+    private bool _occupe;
+
+    protected override Task OnInitializedAsync() => Charger();
+
+    private async Task Charger()
+    {
+        var r = await Api.GetAsync<TableauDeBordDto>("api/gestion/tableau-de-bord");
+        _t = r.Valeur;
+        _erreur = r.Erreur;
+    }
+
+    private async Task Resume()
+    {
+        _occupe = true;
+        var r = await Api.PostAsync<string>("api/gestion/resume");
+        _erreur = r.Erreur;
+        await Charger();
+        _occupe = false;
+    }
+}

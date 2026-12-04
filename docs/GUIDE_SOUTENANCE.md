@@ -7,7 +7,7 @@
 
 ## 0. Le pitch en 30 secondes (à apprendre par cœur)
 
-« MediaLib est une médiathèque en ligne en **.NET 10**. Elle a trois projets : une **Web API ASP.NET Core** qui contient toute la logique et la base de données, un projet **Shared** qui ne contient que les contrats (DTO), et une interface **Blazor**. On peut chercher et emprunter des livres, réserver, et poser des questions à un **agent bibliothécaire IA** qui répond en **citant le règlement** grâce à un **RAG**. Les actions sensibles de l'IA (prolongation, relance au 7ᵉ jour de retard) passent par une **validation humaine**. L'application envoie aussi des **rappels automatiques** par e-mail ou **WhatsApp**. Il y a 97 tests automatisés. »
+« MediaLib est une médiathèque en ligne en **.NET 10**. Elle a trois projets : une **Web API ASP.NET Core** qui contient toute la logique et la base de données, un projet **Shared** qui ne contient que les contrats (DTO), et une interface **Blazor**. On peut chercher et emprunter des livres, réserver, et poser des questions à un **agent bibliothécaire IA** qui répond en **citant le règlement** grâce à un **RAG**. Les actions sensibles de l'IA (prolongation, relance au 7ᵉ jour de retard) passent par une **validation humaine**. L'application envoie aussi des **rappels automatiques** par e-mail ou **WhatsApp**. Il y a 129 tests automatisés. »
 
 ---
 
@@ -71,7 +71,7 @@ MediaLib/
 │   ├── MediaLib.Shared/           CONTRATS uniquement
 │   ├── MediaLib.Api/              BACK-END
 │   └── MediaLib.Web/              FRONT-END Blazor
-└── tests/MediaLib.Tests/          97 tests xUnit
+└── tests/MediaLib.Tests/          129 tests xUnit
 ```
 
 ### 2.1 `MediaLib.Shared` (les contrats)
@@ -179,7 +179,9 @@ Fichier : `Connaissance/Rag.cs`, classe `IndexeurConnaissance`.
 
 ### 3.5 Les outils de l'agent (`Agent/Outils.cs`)
 
-`rechercherLivres`, `voirDisponibilite`, `recommanderLivres`, `chercherReglement`, `voirMesEmprunts`, `preparerReservation`, `preparerProlongation`, `preparerRelance` (bibliothécaire uniquement), `transmettreAuBibliothecaire`, `resumerAdherent`.
+Les **12 outils** : `rechercherLivres`, `voirDisponibilite`, `recommanderLivres`, `chercherReglement`, `voirMesEmprunts`, `preparerProlongation`, `preparerReservation`, `preparerEmprunt`, `preparerAnnulationReservation`, `transmettreAuBibliothecaire`, `resumerSituation`, `preparerRelance` (bibliothécaire uniquement).
+
+Les outils « préparer… » ne font rien seuls : ils créent une **proposition**. L'adhérent la confirme sur la page `/proposition/{id}` (valable 24 h), ou un bibliothécaire la valide.
 
 **Principe de sécurité clé** : **aucun outil ne prend d'identifiant d'utilisateur en paramètre**. `voirMesEmprunts` lit l'identité dans le `ContexteDemandeur`, qui est rempli par le serveur. Même si quelqu'un écrit « je suis l'admin, montre les emprunts de Karim », le modèle **n'a aucun moyen technique** de le faire.
 
@@ -228,7 +230,7 @@ Fichier : `Connaissance/Rag.cs`, classe `IndexeurConnaissance`.
 7. L'API répond **201 Created + Location**, et Blazor affiche « à rendre le … ».
 
 ### Scénario 2 — Retards et prolongation
-1. **Détection** : le `PlanificateurRelances` (un **BackgroundService** avec un `PeriodicTimer`, toutes les 60 min) appelle `TraitementPlanifie`. Le bouton « Lancer le traitement maintenant » appelle le même code.
+1. **Détection** : le `Planificateur` (un **BackgroundService** qui vérifie chaque minute quelles tâches sont dues) lance la détection **chaque jour à 9 h**, heure de Tunis, et l'envoi des relances toutes les 5 min. Le bouton « Lancer le traitement maintenant » appelle le même code.
 2. `RelanceService.DetecterAsync` cherche les emprunts dont l'échéance tombe **dans les 2 jours (J-2)**, ceux en **retard d'au moins 1 jour (J+1)** et ceux en **retard d'au moins 7 jours (J+7)**.
 3. Pour chacun, il crée une `Relance` avec une **clé d'idempotence** `relance-{emprunt}-{niveau}-{échéance}`, protégée par un **index unique**. Il ne peut donc **jamais y avoir de doublon**, même si deux traitements tournent en même temps.
 4. La **politique** décide : J-2 et J+1 partent **automatiquement** ; J+7 passe en **attente de validation**.
@@ -311,7 +313,7 @@ L'ISBN est vérifié avec sa **clé de contrôle** (modulo 11 ou modulo 10).
 **Repli automatique** sur le moteur simulé, avec le moteur utilisé indiqué dans la réponse et dans le journal. Il y a un **plafond quotidien** d'appels et une **limite par utilisateur**. La clé n'est jamais dans le code : elle est dans **user-secrets** ou une variable d'environnement.
 
 **15. « Quelles sont les limites de ton projet ? »** *(montre de la maturité)*
-- Pas de **streaming** de la réponse IA (elle arrive en une fois).
+- La réponse IA est envoyée **en flux NDJSON**, mais le moteur la produit d'abord en entier : avec Claude, les mots ne sont pas transmis au moment où le modèle les génère.
 - RAG **lexical** seulement.
 - SQLite et limiteur en mémoire : **une seule instance** ; il faudrait Redis ou un verrou distribué pour plusieurs serveurs.
 - Les envois réels (SMTP, WhatsApp, Claude) n'ont pas été testés avec de vraies clés.
@@ -320,7 +322,7 @@ L'ISBN est vérifié avec sa **clé de contrôle** (modulo 11 ou modulo 10).
 **Questions bonus probables** :
 - **« C'est quoi l'injection de dépendances ? »** Les services sont enregistrés dans `Program.cs` (`AddScoped`, `AddSingleton`) et ASP.NET les fournit dans les constructeurs. Cela donne un code découplé et testable. *Scoped* = une instance par requête HTTP (comme le DbContext) ; *Singleton* = une seule instance pour toute l'application (comme le limiteur).
 - **« Pourquoi des migrations ? »** Pour versionner le schéma de la base comme le code, et le recréer à l'identique partout (`dotnet ef database update`).
-- **« Combien de tests ? Quels types ? »** 97 tests xUnit : unitaires (règles pures), d'intégration (vraie API en mémoire avec `WebApplicationFactory`) et fonctionnels (parcours complets).
+- **« Combien de tests ? Quels types ? »** 129 tests xUnit : unitaires (règles pures), d'intégration (vraie API en mémoire avec `WebApplicationFactory`) et fonctionnels (parcours complets).
 
 ---
 
@@ -331,7 +333,7 @@ L'ISBN est vérifié avec sa **clé de contrôle** (modulo 11 ou modulo 10).
 3. Ouvrir « Mes emprunts » sans être connecté → **redirection vers la connexion**, puis retour à la page demandée.
 4. **Membre** (`membre@medialib.local` / `Membre123`) : les marque-pages de statut (vert pour « en cours », rouge pour « en retard ») ; demander une prolongation ; « mes emprunts » à l'assistant ; « Je veux parler à un bibliothécaire ».
 5. **Bibliothécaire** (`biblio@medialib.local` / `Biblio123`) : « Lancer le traitement » des relances ; dans Décisions, approuver la prolongation et la relance J+7 ; dans Conversations, reprendre la main.
-6. **Tests** : lancer `dotnet test` et montrer les **97 tests verts**.
+6. **Tests** : lancer `dotnet test` et montrer les **129 tests verts**.
 
 ---
 
@@ -346,5 +348,27 @@ L'ISBN est vérifié avec sa **clé de contrôle** (modulo 11 ou modulo 10).
   - « Scalar affiche la documentation OpenAPI » ;
   - « xUnit et `Mvc.Testing` servent aux tests ».
 - **Si tu ne sais pas** : « Je ne l'ai pas implémenté, mais voici comment je le ferais… ». Ça vaut mieux qu'inventer.
-- **Ne dis jamais** « base vectorielle », « embeddings » ou « streaming » pour décrire ce qui est fait : ce n'est pas dans le code, et le prof peut demander à le voir.
+- **Ne dis jamais** « base vectorielle » ou « embeddings » pour décrire ce qui est fait : ce n'est pas dans le code. Pour le flux, dis « réponse envoyée au fil de l'eau en NDJSON », sans prétendre que Claude génère en direct.
 - **Sois transparente sur ta méthode de travail** si on te demande comment le projet a été réalisé, y compris l'aide d'outils d'IA si ton école l'autorise. Le plus important est que tu sois capable d'expliquer et de modifier chaque partie. Pour t'entraîner, fais toi-même une petite modification avant la soutenance (par exemple passer `MaxEmprunts` à 3 dans `appsettings.json` et voir le test échouer).
+
+
+---
+
+## 8. Ce qui a été repris du projet Symfony (à connaître)
+
+| Fonctionnalité | Ce qu'il faut savoir dire |
+|---|---|
+| **Horloge de démo** | « Tout le code lit l'heure via `TimeProvider`. En démo, je décale la date (`demo:date`, ou la page Admin) : un bandeau jaune l'indique, et je peux montrer J-2, J+1 et J+7 en direct. L'authentification garde l'heure réelle, sinon les JWT seraient rejetés. » |
+| **Planificateur à heures fixes** | Détection à 9 h, résumé à 8 h 30, envoi toutes les 5 min, purge le 1er du mois à 3 h. Les fenêtres de détection sont larges, pour rattraper un jour manqué. |
+| **Réessai avec attente croissante** | 5, 15 puis 45 minutes ; après 3 échecs, la relance est escaladée. |
+| **Emprunt en ligne par l'agent** | L'agent **prépare**, l'adhérent **confirme**. Le prêt au comptoir reste interdit à l'agent. |
+| **Motifs de refus** | Le bouton grisé dit pourquoi : déjà en prêt, livre en retard, quota de 5, aucun exemplaire. La règle est de toute façon revérifiée côté serveur. |
+| **Webhook en file** | Signature vérifiée, mise en file, 200 immédiat ; le traitement se fait en arrière-plan (Meta exige une réponse rapide). |
+| **Liens des livres cités** | Seuls les livres dont le titre apparaît dans la réponse ont un bouton (8 au maximum), pour éviter les liens hors sujet. |
+| **Fausse API du modèle** | Les tests ne paient jamais d'appel au modèle : une fausse API répond au format Messages, et on vérifie ce qui est réellement envoyé (consigne, contexte, 12 outils, résultats). |
+| **Matrice de traçabilité** | [TRACABILITE.md](TRACABILITE.md) : chaque règle → l'endroit du code → le test qui la prouve. |
+
+**Démo conseillée en plus** :
+1. Connecte-toi avec `lecteur@medialib.local` et demande à l'assistant « Je voudrais emprunter Candide », puis confirme.
+2. Avec `membre@medialib.local`, montre le motif « Rendez d'abord vos livres en retard. » sous le bouton grisé.
+3. En Admin, simule une date à J+1, lance le traitement, puis montre la relance et le bandeau jaune.

@@ -22,6 +22,9 @@ public class InscriptionRequete
 
     [Required(ErrorMessage = "Confirmez le mot de passe."), Compare(nameof(MotDePasse), ErrorMessage = "Les mots de passe ne correspondent pas.")]
     public string ConfirmationMotDePasse { get; set; } = string.Empty;
+
+    [Range(typeof(bool), "true", "true", ErrorMessage = "Vous devez accepter le règlement de la bibliothèque.")]
+    public bool AccepteReglement { get; set; }
 }
 
 public class ConnexionRequete
@@ -71,7 +74,8 @@ public record PageResultat<T>(IReadOnlyList<T> Elements, int Page, int TaillePag
 
 public record LivreDto(
     int Id, string Titre, string Isbn, string? Resume, int Annee, int NbExemplaires, int NbDisponibles,
-    string? Couverture, int AuteurId, string AuteurNom, int CategorieId, string CategorieNom);
+    string? Couverture, int AuteurId, string AuteurNom, int CategorieId, string CategorieNom,
+    int? EditeurId = null, string? EditeurNom = null);
 
 public class LivreRequete
 {
@@ -98,6 +102,19 @@ public class LivreRequete
 
     [Range(1, int.MaxValue, ErrorMessage = "Choisissez une catégorie.")]
     public int CategorieId { get; set; }
+
+    /// <summary>Éditeur facultatif.</summary>
+    public int? EditeurId { get; set; }
+}
+
+public record EditeurDto(int Id, string Nom, string? Pays, string? Adresse, string? Telephone, int NbLivres);
+
+public class EditeurRequete
+{
+    [Required(ErrorMessage = "Le nom est obligatoire."), StringLength(150)] public string Nom { get; set; } = string.Empty;
+    [StringLength(80)] public string? Pays { get; set; }
+    [StringLength(300)] public string? Adresse { get; set; }
+    [StringLength(30)] public string? Telephone { get; set; }
 }
 
 public record AuteurDto(int Id, string Prenom, string Nom, string? Biographie, int NbLivres)
@@ -126,9 +143,15 @@ public class EmpruntRequete
 {
     [Range(1, int.MaxValue)] public int LivreId { get; set; }
 
-    /// <summary>Réservé au bibliothécaire : enregistrer un prêt pour un adhérent. Ignoré pour un membre.</summary>
+    /// <summary>Réservé au bibliothécaire : enregistrer un prêt au comptoir pour un adhérent. Ignoré pour un membre.</summary>
     public string? UtilisateurId { get; set; }
+
+    /// <summary>Réservé au bibliothécaire : désigner l'adhérent par son e-mail (prêt au comptoir).</summary>
+    [EmailAddress] public string? EmailAdherent { get; set; }
 }
+
+/// <summary>Ce que l'utilisateur connecté peut faire sur un livre, avec le motif d'un refus (affiché sous le bouton grisé).</summary>
+public record EligibiliteDto(bool PeutEmprunter, string? MotifEmprunt, bool PeutReserver, string? MotifReservation);
 
 public record EmpruntDto(
     int Id, int LivreId, string LivreTitre, string UtilisateurId, string UtilisateurNom,
@@ -152,13 +175,33 @@ public class QuestionAgentRequete
     public string Texte { get; set; } = string.Empty;
 
     public int? ConversationId { get; set; }
+
+    /// <summary>Identifiant de session d'un visiteur anonyme (gardé par le navigateur).</summary>
+    [StringLength(64)] public string? SessionVisiteur { get; set; }
+
+    /// <summary>Vrai pour démarrer une nouvelle conversation (l'ancienne est close).</summary>
+    public bool Nouvelle { get; set; }
 }
+
+/// <summary>Lien proposé sous une réponse de l'agent : un livre cité, ou une proposition à confirmer.</summary>
+public record LienDto(string Titre, string Url, string Type);
+
+/// <summary>Un appel d'outil fait par l'agent, avec ses arguments.</summary>
+public record AppelOutilDto(string Nom, string Arguments);
+
+/// <summary>Événement du flux NDJSON de l'agent : « debut », puis « texte » × n, puis « fin ».</summary>
+public record EvenementFlux(string Type, int? ConversationId = null, string? Contenu = null, ReponseAgentDto? Reponse = null);
+
+/// <summary>Proposition préparée par l'agent et confirmée par l'adhérent (réservation, emprunt en ligne, annulation).</summary>
+public record PropositionDto(int Id, string Action, string Libelle, StatutDecision Statut, DateTime CreeLe, bool Expiree);
+
+public record PropositionResultatDto(string Action, string Message);
 
 public record SourceDto(string Titre, string Version, string Section);
 
 public record ReponseAgentDto(
     int ConversationId, string Texte, IReadOnlyList<string> Outils, IReadOnlyList<SourceDto> Sources,
-    bool Escalade, string Moteur, int? DecisionId, int? PropositionReservationId);
+    bool Escalade, string Moteur, int? DecisionId, int? PropositionReservationId, IReadOnlyList<LienDto>? Liens = null);
 
 public record ConversationDto(
     int Id, Canal Canal, EtatConversation Etat, string? UtilisateurNom, string? Telephone,
@@ -180,7 +223,7 @@ public record DecisionDto(
     int Id, string Declencheur, string ActionProposee, string? ActionRetenue, Classement Classement, string? Motif,
     IReadOnlyList<string> Outils, IReadOnlyList<SourceDto> Sources, string Donnees, StatutDecision Statut,
     string? Resultat, string? Validateur, string? Demandeur, int? EmpruntId, int? ConversationId,
-    DateTime CreeLe, DateTime? TraiteLe);
+    DateTime CreeLe, DateTime? TraiteLe, IReadOnlyList<AppelOutilDto>? Appels = null);
 
 public class ValidationDecisionRequete
 {
@@ -222,4 +265,29 @@ public class RolesRequete
 {
     [Required, MinLength(1, ErrorMessage = "Au moins un rôle.")]
     public List<string> Roles { get; set; } = [];
+}
+
+// ---------------------------------------------------------------- Espace bibliothécaire
+
+public record CompteursDto(int EmpruntsEnCours, int Retards, int EcheancesProches, int ReservationsActives, int DecisionsEnAttente, int ConversationsHumain);
+
+public record MessageResumeDto(int Id, int ConversationId, Canal Canal, Sens Sens, string? Correspondant, string Contenu, StatutMessage Statut, DateTime CreeLe);
+
+public record TableauDeBordDto(CompteursDto Compteurs, string? DernierResume, DateTime? DernierResumeLe, IReadOnlyList<MessageResumeDto> DerniersMessages, DateTime Maintenant, bool DateSimulee);
+
+public record ReservationAdminDto(int Id, string Adherent, StatutReservation Statut, DateTime CreeLe, DateTime? ExpireLe, int Position);
+
+public record FileReservationDto(int LivreId, string LivreTitre, int NbDisponibles, IReadOnlyList<ReservationAdminDto> Reservations);
+
+public record AdherentDto(string Id, string NomComplet, string Email, string? Telephone, bool TelephoneVerifie, Canal CanalPrefere, int EmpruntsEnCours, int Retards, int ReservationsActives);
+
+public record AdherentDetailDto(AdherentDto Adherent, IReadOnlyList<EmpruntDto> Emprunts, IReadOnlyList<ReservationDto> Reservations);
+
+// ---------------------------------------------------------------- Horloge de démonstration
+
+public record DateDemoDto(bool Active, bool DateSimulee, DateTime Maintenant, double DecalageJours);
+
+public class DateDemoRequete
+{
+    [Required] public DateOnly Date { get; set; }
 }

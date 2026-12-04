@@ -70,6 +70,95 @@ public class DemandesAdherent(
             .OrderByDescending(d => d.CreeLe).FirstOrDefaultAsync(ct);
 
     public record ProposalReservation(int Livre);
+
+    public record ProposalAnnulation(int Reservation);
+
+    /// <summary>Durée de validité d'une proposition à confirmer.</summary>
+    public static readonly TimeSpan ValiditeProposition = TimeSpan.FromHours(24);
+
+    /// <summary>Emprunt en ligne préparé par l'agent : l'adhérent le confirme lui-même (lien de confirmation).</summary>
+    public async Task<DecisionAgent> ProposerEmpruntAsync(int livreId, string utilisateurId, string declencheur, Conversation? conversation = null, CancellationToken ct = default)
+    {
+        var livre = await db.Livres.FindAsync([livreId], ct) ?? throw new IntrouvableException("Livre introuvable.");
+        if (await emprunts.MotifRefusEmpruntAsync(livre, utilisateurId, ct) is { } motif) throw new RegleMetierException(motif);
+        var decision = journal.Ouvrir(declencheur, PolitiqueActions.EmpruntEnLigne);
+        decision.DemandeurId = utilisateurId;
+        decision.Conversation = conversation;
+        decision.Motif = $"Emprunt de « {livre.Titre} » proposé à l'adhérent (à confirmer par lui).";
+        decision.DonneesJson = JournalDecisions.Json(new ProposalReservation(livre.Id));
+        await db.SaveChangesAsync(ct);
+        return decision;
+    }
+
+    /// <summary>Annulation d'une réservation préparée par l'agent : seulement une réservation de l'adhérent, encore active.</summary>
+    public async Task<DecisionAgent> ProposerAnnulationAsync(int reservationId, string utilisateurId, string declencheur, Conversation? conversation = null, CancellationToken ct = default)
+    {
+        var r = await db.Reservations.Include(x => x.Livre).FirstOrDefaultAsync(x => x.Id == reservationId && x.UtilisateurId == utilisateurId, ct)
+                ?? throw new IntrouvableException("Réservation introuvable parmi vos réservations.");
+        if (!r.EstActive) throw new RegleMetierException("Cette réservation n'est plus active.");
+        var decision = journal.Ouvrir(declencheur, PolitiqueActions.AnnulationReservation);
+        decision.DemandeurId = utilisateurId;
+        decision.Conversation = conversation;
+        decision.Motif = $"Annulation de la réservation de « {r.Livre.Titre} » proposée à l'adhérent (à confirmer par lui).";
+        decision.DonneesJson = JournalDecisions.Json(new ProposalAnnulation(r.Id));
+        await db.SaveChangesAsync(ct);
+        return decision;
+    }
+
+    /// <summary>Une proposition, vue par son propriétaire uniquement.</summary>
+    public async Task<PropositionDto> PropositionAsync(int decisionId, string utilisateurId, DateTime maintenant, CancellationToken ct = default)
+    {
+        var d = await ChargerPropositionAsync(decisionId, utilisateurId, ct);
+        return new PropositionDto(d.Id, d.ActionProposee, d.Motif ?? string.Empty, d.Statut, d.CreeLe, maintenant - d.CreeLe > ValiditeProposition);
+    }
+
+    /// <summary>L'adhérent confirme une proposition : réservation, emprunt en ligne ou annulation. Les règles sont revérifiées.</summary>
+    public async Task<PropositionResultatDto> ConfirmerPropositionAsync(int decisionId, string utilisateurId, DateTime maintenant, CancellationToken ct = default)
+    {
+        var d = await ChargerPropositionAsync(decisionId, utilisateurId, ct);
+        if (d.Statut != StatutDecision.Proposee) throw new RegleMetierException("Cette proposition a déjà été traitée.");
+        if (maintenant - d.CreeLe > ValiditeProposition) throw new RegleMetierException("Cette proposition a expiré : demandez-la de nouveau à l'assistant.");
+        string message;
+        switch (d.ActionProposee)
+        {
+            case PolitiqueActions.Reservation:
+            {
+                var r = await ConfirmerReservationAsync(d.Id, utilisateurId, ct);
+                var titre = await db.Livres.Where(l => l.Id == r.LivreId).Select(l => l.Titre).FirstAsync(ct);
+                return new PropositionResultatDto(d.ActionProposee, $"« {titre} » est réservé pour vous. Nous vous préviendrons dès son retour.");
+            }
+            case PolitiqueActions.EmpruntEnLigne:
+            {
+                var livreId = JournalDecisions.Lire<ProposalReservation>(d.DonneesJson)?.Livre ?? throw new RegleMetierException("Proposition incomplète.");
+                var e = await emprunts.EmprunterAsync(livreId, utilisateurId, ct);
+                message = $"C'est noté : « {e.Livre.Titre} » est à rendre le {e.DateRetourPrevue:dd/MM/yyyy}.";
+                break;
+            }
+            case PolitiqueActions.AnnulationReservation:
+            {
+                var reservationId = JournalDecisions.Lire<ProposalAnnulation>(d.DonneesJson)?.Reservation ?? throw new RegleMetierException("Proposition incomplète.");
+                await reservations.AnnulerAsync(reservationId, utilisateurId, ct);
+                message = "Votre réservation est annulée.";
+                break;
+            }
+            default:
+                throw new RegleMetierException("Cette action ne se confirme pas ici.");
+        }
+        journal.ChangerStatut(d, StatutDecision.Executee, "Confirmée par l'adhérent : " + message, d.ActionProposee);
+        await db.SaveChangesAsync(ct);
+        return new PropositionResultatDto(d.ActionProposee, message);
+    }
+
+    private static readonly string[] ActionsConfirmables = [PolitiqueActions.Reservation, PolitiqueActions.EmpruntEnLigne, PolitiqueActions.AnnulationReservation];
+
+    private async Task<DecisionAgent> ChargerPropositionAsync(int decisionId, string utilisateurId, CancellationToken ct)
+    {
+        var d = await db.Decisions.FirstOrDefaultAsync(x => x.Id == decisionId, ct);
+        // Une proposition d'un autre adhérent est « introuvable » (on ne révèle pas son existence).
+        if (d is null || d.DemandeurId != utilisateurId || !ActionsConfirmables.Contains(d.ActionProposee))
+            throw new IntrouvableException("Proposition introuvable.");
+        return d;
+    }
 }
 
 /// <summary>Validation humaine des actions sensibles par un bibliothécaire.</summary>

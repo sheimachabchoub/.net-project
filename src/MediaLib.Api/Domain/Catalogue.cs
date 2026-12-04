@@ -19,6 +19,17 @@ public class Categorie
     public List<Livre> Livres { get; set; } = [];
 }
 
+/// <summary>Éditeur (repris du projet Symfony). Facultatif sur un livre : le modèle du professeur reste respecté.</summary>
+public class Editeur
+{
+    public int Id { get; set; }
+    public string Nom { get; set; } = string.Empty;
+    public string? Pays { get; set; }
+    public string? Adresse { get; set; }
+    public string? Telephone { get; set; }
+    public List<Livre> Livres { get; set; } = [];
+}
+
 public class Livre
 {
     public int Id { get; set; }
@@ -38,6 +49,8 @@ public class Livre
     public Auteur Auteur { get; set; } = null!;
     public int CategorieId { get; set; }
     public Categorie Categorie { get; set; } = null!;
+    public int? EditeurId { get; set; }
+    public Editeur? Editeur { get; set; }
 
     /// <summary>Jeton de concurrence optimiste : deux prêts simultanés du dernier exemplaire ne passent pas tous les deux.</summary>
     public Guid Version { get; set; } = Guid.NewGuid();

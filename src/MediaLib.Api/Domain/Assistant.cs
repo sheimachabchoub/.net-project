@@ -38,6 +38,9 @@ public class Conversation
     public string? UtilisateurId { get; set; }
     public Utilisateur? Utilisateur { get; set; }
     public string? Telephone { get; set; }
+
+    /// <summary>Identifiant de session d'un visiteur anonyme (canal Web) : lui seul peut poursuivre cette conversation.</summary>
+    public string? SessionId { get; set; }
     public DateTime OuverteLe { get; set; }
     public DateTime? DernierMessageEntrantLe { get; set; }
     public DateTime DerniereActiviteLe { get; set; }
@@ -128,6 +131,9 @@ public class DecisionAgent
 
     /// <summary>JSON : liste des outils consultés.</summary>
     public string OutilsJson { get; set; } = "[]";
+
+    /// <summary>JSON : chaque appel d'outil avec ses arguments (pour le détail d'une décision).</summary>
+    public string AppelsJson { get; set; } = "[]";
 
     /// <summary>JSON : sources citées (titre, version, section).</summary>
     public string SourcesJson { get; set; } = "[]";

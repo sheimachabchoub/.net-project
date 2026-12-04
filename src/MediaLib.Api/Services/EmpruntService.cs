@@ -38,6 +38,24 @@ public class EmpruntService(
     public async Task<int> EmpruntsEnCoursAsync(string utilisateurId, CancellationToken ct = default) =>
         await db.Emprunts.CountAsync(e => e.UtilisateurId == utilisateurId && e.DateRetourReelle == null, ct);
 
+    /// <summary>
+    /// Motif de refus d'un emprunt (null si l'emprunt est possible), dans l'ordre du projet Symfony :
+    /// déjà en prêt, livre en retard, quota (5), aucun exemplaire disponible.
+    /// </summary>
+    public async Task<string?> MotifRefusEmpruntAsync(Livre livre, string utilisateurId, CancellationToken ct = default)
+    {
+        if (await db.Emprunts.AnyAsync(e => e.LivreId == livre.Id && e.UtilisateurId == utilisateurId && e.DateRetourReelle == null, ct))
+            return "Vous avez déjà ce livre en prêt.";
+        var aujourdhui = Aujourdhui();
+        if (await db.Emprunts.AnyAsync(e => e.UtilisateurId == utilisateurId && e.DateRetourReelle == null && e.DateRetourPrevue < aujourdhui, ct))
+            return "Rendez d'abord vos livres en retard.";
+        if (await EmpruntsEnCoursAsync(utilisateurId, ct) >= Regles.MaxEmprunts)
+            return $"Vous avez déjà {Regles.MaxEmprunts} emprunts en cours (maximum autorisé).";
+        if (await ExemplairesDisponiblesAsync(livre, utilisateurId, ct) <= 0)
+            return "Aucun exemplaire n'est disponible : vous pouvez le réserver.";
+        return null;
+    }
+
     public async Task<Emprunt> EmprunterAsync(int livreId, string utilisateurId, CancellationToken ct = default)
     {
         var livre = await db.Livres.FirstOrDefaultAsync(l => l.Id == livreId, ct)
@@ -45,12 +63,7 @@ public class EmpruntService(
         if (!await db.Users.AnyAsync(u => u.Id == utilisateurId, ct))
             throw new IntrouvableException("Adhérent introuvable.");
 
-        if (await db.Emprunts.AnyAsync(e => e.LivreId == livreId && e.UtilisateurId == utilisateurId && e.DateRetourReelle == null, ct))
-            throw new RegleMetierException($"Vous avez déjà « {livre.Titre} » en prêt.");
-        if (await ExemplairesDisponiblesAsync(livre, utilisateurId, ct) <= 0)
-            throw new RegleMetierException($"Aucun exemplaire de « {livre.Titre} » n'est disponible.");
-        if (await EmpruntsEnCoursAsync(utilisateurId, ct) >= Regles.MaxEmprunts)
-            throw new RegleMetierException($"Maximum atteint : {Regles.MaxEmprunts} emprunts en cours.");
+        if (await MotifRefusEmpruntAsync(livre, utilisateurId, ct) is { } motif) throw new RegleMetierException(motif);
 
         var aujourdhui = Aujourdhui();
         var emprunt = new Emprunt

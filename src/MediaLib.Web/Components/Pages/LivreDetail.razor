@@ -1,5 +1,6 @@
 @page "/livres/{Id:int}"
 @inject ApiClient Api
+@inject MediaLibAuthStateProvider Auth
 
 <PageTitle>@(_livre?.Titre ?? "Livre") — MediaLib</PageTitle>
 
@@ -24,21 +25,23 @@
             <dl class="fiche-technique">
                 <dt>Auteur</dt><dd>@_livre.AuteurNom</dd>
                 <dt>Catégorie</dt><dd>@_livre.CategorieNom</dd>
+                <dt>Éditeur</dt><dd>@(_livre.EditeurNom ?? "—")</dd>
                 <dt>Année</dt><dd>@_livre.Annee</dd>
                 <dt>ISBN</dt><dd>@_livre.Isbn</dd>
                 <dt>Exemplaires</dt><dd>@_livre.NbDisponibles disponible(s) sur @_livre.NbExemplaires</dd>
             </dl>
             <AuthorizeView Roles="@Roles.Membre">
                 <Authorized>
-                    <div class="ligne">
-                        <button class="btn btn-principal" disabled="@(_occupe || _livre.NbDisponibles == 0)" @onclick="Emprunter">Emprunter</button>
-                        <button class="btn btn-contour" disabled="@(_occupe || _livre.NbDisponibles > 0)" @onclick="Reserver">Réserver</button>
+                    <div class="ligne" style="align-items:flex-start">
+                        <div>
+                            <button class="btn btn-principal" disabled="@(_occupe || _eligibilite is not { PeutEmprunter: true })" @onclick="Emprunter">Emprunter</button>
+                            @if (_eligibilite?.MotifEmprunt is { } m) { <p class="motif-refus">@m</p> }
+                        </div>
+                        <div>
+                            <button class="btn btn-contour" disabled="@(_occupe || _eligibilite is not { PeutReserver: true })" @onclick="Reserver">Réserver</button>
+                            @if (_eligibilite?.MotifReservation is { } mr && _eligibilite.MotifEmprunt is null) { <p class="motif-refus">@mr</p> }
+                        </div>
                     </div>
-                    <p class="discret" style="margin-top:.6rem">
-                        @(_livre.NbDisponibles > 0
-                            ? "Le livre est disponible : vous pouvez l'emprunter directement."
-                            : "Le livre est sorti : réservez-le, nous vous préviendrons à son retour.")
-                    </p>
                 </Authorized>
                 <NotAuthorized>
                     @if (context.User.Identity?.IsAuthenticated == true)
@@ -63,6 +66,7 @@ else if (_erreur is null)
     [Parameter] public int Id { get; set; }
 
     private LivreDto? _livre;
+    private EligibiliteDto? _eligibilite;
     private string? _erreur, _succes;
     private bool _occupe;
 
@@ -73,6 +77,9 @@ else if (_erreur is null)
         var r = await Api.GetAsync<LivreDto>($"api/livres/{Id}");
         _livre = r.Valeur;
         if (!r.Ok) _erreur = r.Erreur;
+        // Le bouton grisé affiche toujours pourquoi (les règles restent vérifiées côté serveur).
+        if (_livre is not null && (await Auth.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
+            _eligibilite = (await Api.GetAsync<EligibiliteDto>($"api/livres/{Id}/eligibilite")).Valeur;
     }
 
     private async Task Emprunter()
@@ -93,6 +100,7 @@ else if (_erreur is null)
         var r = await Api.PostAsync<ReservationDto>("api/reservations", new ReservationRequete { LivreId = Id });
         if (r.Ok) _succes = $"Réservation enregistrée : vous êtes n°{r.Valeur!.Position} dans la file d'attente.";
         else _erreur = r.Erreur;
+        await Charger();
         _occupe = false;
     }
 }

@@ -209,7 +209,7 @@ public class AgentModeClaudeSansCleTests : IDisposable
     {
         _f.Reglages["Agent:Mode"] = "claude";
         _f.Reglages["Agent:CleApi"] = "";
-        _f.Reglages["Agent:MessagesParMinute"] = "2";
+        _f.Reglages["Agent:MessagesParFenetre"] = "2";
     }
 
     [Fact]
@@ -403,6 +403,7 @@ public class WebhookWhatsAppTests(MediaLibFactory f) : IClassFixture<MediaLibFac
         Assert.Equal(HttpStatusCode.Forbidden, (await EnvoyerAsync(corps)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await EnvoyerAsync(corps, "sha256=" + new string('a', 64))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await EnvoyerAsync(corps, Signer(corps + "x"))).StatusCode);
+        Assert.Equal(0, f.FileWhatsApp.EnAttente); // rien n'est enregistré ni mis en file
     }
 
     [Fact]
@@ -412,6 +413,7 @@ public class WebhookWhatsAppTests(MediaLibFactory f) : IClassFixture<MediaLibFac
         var corps = Message(numero, "Avez-vous Germinal ?", "wamid.unique-" + numero);
         Assert.Equal(HttpStatusCode.OK, (await EnvoyerAsync(corps, Signer(corps))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await EnvoyerAsync(corps, Signer(corps))).StatusCode); // rejeu Meta
+        await f.ViderFileWhatsAppAsync();
 
         var conv = await f.AvecScopeAsync(sp => sp.GetRequiredService<MediaLibDbContext>().Conversations.Include(c => c.Messages).SingleAsync(c => c.Telephone == "+" + numero));
         Assert.Single(conv.Messages, m => m.Sens == Sens.Entrant);
@@ -430,6 +432,7 @@ public class WebhookWhatsAppTests(MediaLibFactory f) : IClassFixture<MediaLibFac
         var numero = Numero();
         var corps = Message(numero, $"LIAISON {liaison.Code}");
         await EnvoyerAsync(corps, Signer(corps));
+        await f.ViderFileWhatsAppAsync();
         var moi = await (await membre.GetAsync("api/auth/moi")).LireAsync<UtilisateurDto>();
         Assert.Equal(("+" + numero, true, true), (moi.Telephone, moi.TelephoneVerifie, moi.ConsentementWhatsapp));
         var profil = await membre.PutJsonAsync("api/compte/profil", new ProfilRequete { Prenom = "Walid", Nom = "M", Telephone = "+" + numero, CanalPrefere = Canal.WhatsApp });
@@ -437,6 +440,7 @@ public class WebhookWhatsAppTests(MediaLibFactory f) : IClassFixture<MediaLibFac
 
         var stop = Message(numero, "STOP");
         await EnvoyerAsync(stop, Signer(stop));
+        await f.ViderFileWhatsAppAsync();
         moi = await (await membre.GetAsync("api/auth/moi")).LireAsync<UtilisateurDto>();
         Assert.False(moi.ConsentementWhatsapp);
         Assert.Equal(Canal.Email, moi.CanalPrefere);
@@ -449,10 +453,12 @@ public class WebhookWhatsAppTests(MediaLibFactory f) : IClassFixture<MediaLibFac
         var numero = Numero();
         var corps = Message(numero, "Bonjour");
         await EnvoyerAsync(corps, Signer(corps));
+        await f.ViderFileWhatsAppAsync();
         var idExterne = await f.AvecScopeAsync(sp => sp.GetRequiredService<MediaLibDbContext>().Messages
             .Where(m => m.Conversation.Telephone == "+" + numero && m.Sens == Sens.Sortant).Select(m => m.IdentifiantExterne!).FirstAsync());
         var statut = $$$"""{"entry":[{"changes":[{"value":{"statuses":[{"id":"{{{idExterne}}}","status":"read","timestamp":"1700000100"}]}}]}]}""";
         await EnvoyerAsync(statut, Signer(statut));
+        await f.ViderFileWhatsAppAsync();
         var s = await f.AvecScopeAsync(sp => sp.GetRequiredService<MediaLibDbContext>().Messages.Where(m => m.IdentifiantExterne == idExterne).Select(m => m.Statut).FirstAsync());
         Assert.Equal(StatutMessage.Lu, s);
     }
@@ -463,6 +469,7 @@ public class WebhookWhatsAppTests(MediaLibFactory f) : IClassFixture<MediaLibFac
         var numero = Numero();
         var corps = Message(numero, "Bonjour");
         await EnvoyerAsync(corps, Signer(corps));
+        await f.ViderFileWhatsAppAsync();
         var convId = await f.AvecScopeAsync(sp => sp.GetRequiredService<MediaLibDbContext>().Conversations.Where(c => c.Telephone == "+" + numero).Select(c => c.Id).FirstAsync());
         var biblio = await f.BibliothecaireAsync();
 
@@ -473,6 +480,7 @@ public class WebhookWhatsAppTests(MediaLibFactory f) : IClassFixture<MediaLibFac
         var envoisAvant = f.Boite.Envoyes.Count;
         var suite = Message(numero, "Avez-vous Candide ?");
         await EnvoyerAsync(suite, Signer(suite));
+        await f.ViderFileWhatsAppAsync();
         Assert.Equal(envoisAvant, f.Boite.Envoyes.Count);
 
         f.Horloge.Advance(TimeSpan.FromHours(25));

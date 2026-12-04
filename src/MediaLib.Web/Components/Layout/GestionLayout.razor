@@ -2,12 +2,17 @@
 
 @* Espace bibliothécaire : même palette et typographie, ornements réduits, densité d'information élevée. *@
 <Entete />
+<BandeauDate />
 
 <div class="gestion">
     <nav class="gestion-menu" aria-label="Espace bibliothécaire">
         <AuthorizeView Roles="@Roles.Gestion">
+            <p class="rubrique">Pilotage</p>
+            <NavLink href="gestion" Match="NavLinkMatch.All">Tableau de bord</NavLink>
             <p class="rubrique">Prêts</p>
             <NavLink href="gestion/emprunts">Suivi des emprunts</NavLink>
+            <NavLink href="gestion/reservations">Réservations</NavLink>
+            <NavLink href="gestion/adherents">Adhérents</NavLink>
             <NavLink href="gestion/catalogue">Gestion du catalogue</NavLink>
             <p class="rubrique">Agent &amp; canaux</p>
             <NavLink href="gestion/decisions">Décisions à valider</NavLink>
@@ -17,6 +22,7 @@
         <AuthorizeView Roles="@Roles.Admin">
             <p class="rubrique">Administration</p>
             <NavLink href="admin/utilisateurs">Utilisateurs &amp; rôles</NavLink>
+            <NavLink href="admin/demo">Horloge de démo</NavLink>
         </AuthorizeView>
         <p class="rubrique">Retour</p>
         <NavLink href="" Match="NavLinkMatch.All">Bibliothèque</NavLink>

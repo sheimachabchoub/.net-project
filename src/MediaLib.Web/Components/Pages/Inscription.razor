@@ -20,6 +20,13 @@
             <div class="champ"><label for="mdp">Mot de passe</label><InputText id="mdp" type="password" @bind-Value="_modele.MotDePasse" autocomplete="new-password" /><ValidationMessage For="() => _modele.MotDePasse" /></div>
             <div class="champ"><label for="mdp2">Confirmation</label><InputText id="mdp2" type="password" @bind-Value="_modele.ConfirmationMotDePasse" autocomplete="new-password" /><ValidationMessage For="() => _modele.ConfirmationMotDePasse" /></div>
         </div>
+        <div class="champ">
+            <label class="ligne" style="font-weight:500;gap:.5rem">
+                <InputCheckbox @bind-Value="_modele.AccepteReglement" />
+                J'ai lu et j'accepte le <a href="connaissances" target="_blank">règlement de la bibliothèque</a>
+            </label>
+            <ValidationMessage For="() => _modele.AccepteReglement" />
+        </div>
         <button class="btn btn-principal" type="submit" disabled="@_occupe">Créer mon compte</button>
     </EditForm>
 </div>
@@ -38,7 +45,8 @@
         if (r.Ok)
         {
             _erreur = await Auth.ConnecterAsync(new ConnexionRequete { Email = _modele.Email, MotDePasse = _modele.MotDePasse });
-            if (_erreur is null) Navigation.NavigateTo(Connexion.RetourLocal(ReturnUrl));
+            // Après l'inscription, l'adhérent arrive sur sa situation (sauf s'il venait d'une page précise).
+            if (_erreur is null) Navigation.NavigateTo(string.IsNullOrEmpty(ReturnUrl) ? "mes-emprunts" : Connexion.RetourLocal(ReturnUrl));
         }
         else _erreur = r.Erreur;
         _occupe = false;

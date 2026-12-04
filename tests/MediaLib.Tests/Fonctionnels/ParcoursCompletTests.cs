@@ -13,7 +13,7 @@ public class ParcoursCompletTests(MediaLibFactory f) : IClassFixture<MediaLibFac
         var anonyme = f.CreateClient();
         var email = $"parcours-{Guid.NewGuid():N}@test.local";
         Assert.Equal(HttpStatusCode.Created, (await anonyme.PostJsonAsync("api/auth/inscription",
-            new InscriptionRequete { Email = email, Prenom = "Nour", Nom = "Parcours", MotDePasse = "Parcours1", ConfirmationMotDePasse = "Parcours1" })).StatusCode);
+            new InscriptionRequete { Email = email, Prenom = "Nour", Nom = "Parcours", MotDePasse = "Parcours1", ConfirmationMotDePasse = "Parcours1", AccepteReglement = true })).StatusCode);
         var membre = f.Client((await f.ConnecterAsync(email, "Parcours1")).AccessToken);
 
         var livre = (await (await anonyme.GetAsync("api/livres?q=Candide")).LireAsync<PageResultat<LivreDto>>()).Elements.Single();

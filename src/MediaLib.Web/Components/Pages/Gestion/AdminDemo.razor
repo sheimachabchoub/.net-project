@@ -1,0 +1,59 @@
+@page "/admin/demo"
+@attribute [Authorize(Roles = Roles.Admin)]
+@inject ApiClient Api
+
+<PageTitle>Horloge de démo — MediaLib</PageTitle>
+<h1>Horloge de démonstration</h1>
+<p class="discret">
+    Toute l'application lit l'heure via une horloge injectable. Décaler la date permet de montrer en direct le rappel J-2,
+    les relances J+1 et J+7, ou l'expiration d'une réservation. Un bandeau jaune s'affiche sur toutes les pages tant que la date est simulée.
+    L'authentification, elle, garde l'heure réelle.
+</p>
+<Message Erreur="@_erreur" Succes="@_succes" />
+
+@if (_etat is { } e)
+{
+    <section class="carte" style="max-width:520px">
+        <p>Date de l'application : <strong>@e.Maintenant.ToLocalTime().ToString("dddd d MMMM yyyy HH:mm", new System.Globalization.CultureInfo("fr-FR"))</strong>
+            @if (e.DateSimulee) { <span class="badge badge-dore">simulée (@e.DecalageJours j)</span> }</p>
+        @if (!e.Active)
+        {
+            <p class="motif-refus">L'horloge de démo est désactivée sur ce serveur (Demo:HorlogeActive=false).</p>
+        }
+        else
+        {
+            <div class="ligne">
+                <input type="date" style="max-width:200px" @bind="_date" aria-label="Date simulée" />
+                <button class="btn btn-principal" @onclick="Definir">Simuler cette date</button>
+                <button class="btn btn-contour" disabled="@(!e.DateSimulee)" @onclick="Reinitialiser">Revenir à aujourd'hui</button>
+            </div>
+            <p class="discret" style="margin-top:.8rem">Ensuite : <a href="gestion/emprunts">Suivi des emprunts → « Lancer le traitement maintenant »</a>, ou attendre 9 h (détection planifiée).</p>
+        }
+    </section>
+}
+
+@code {
+    private DateDemoDto? _etat;
+    private DateOnly _date = DateOnly.FromDateTime(DateTime.Today.AddDays(3));
+    private string? _erreur, _succes;
+
+    protected override async Task OnInitializedAsync() => _etat = (await Api.GetAsync<DateDemoDto>("api/demo/date")).Valeur;
+
+    private async Task Definir()
+    {
+        var r = await Api.PostAsync<DateDemoDto>("api/demo/date", new DateDemoRequete { Date = _date });
+        Appliquer(r, $"Date simulée : {_date:dd/MM/yyyy}.");
+    }
+
+    private async Task Reinitialiser()
+    {
+        var r = await Api.SupprimerAsync<DateDemoDto>("api/demo/date");
+        Appliquer(r, "Retour à la date réelle.");
+    }
+
+    private void Appliquer(Resultat<DateDemoDto> r, string message)
+    {
+        if (r.Ok) { _etat = r.Valeur; _succes = message + " Rechargez les autres pages pour voir le bandeau."; _erreur = null; }
+        else { _erreur = r.Erreur; _succes = null; }
+    }
+}

@@ -1,0 +1,69 @@
+@page "/proposition/{Id:int}"
+@attribute [Authorize(Roles = Roles.Membre)]
+@inject ApiClient Api
+
+<PageTitle>Confirmer — MediaLib</PageTitle>
+<div class="entete-page">
+    <h1>Confirmer la demande</h1>
+    <p>Archimède a préparé cette demande. Rien n'est fait tant que vous ne l'avez pas confirmée.</p>
+</div>
+<Message Erreur="@_erreur" Succes="@_succes" />
+
+@if (_proposition is { } p)
+{
+    <article class="carte-validation" style="max-width:640px">
+        <div class="entete-carte">
+            <strong>@Titre(p.Action)</strong>
+            <span class="discret">préparée le @p.CreeLe.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+        </div>
+        <p class="motif">@p.Libelle</p>
+        @if (p.Statut != StatutDecision.Proposee)
+        {
+            <span class="badge badge-olive">@Libelles.Decision(p.Statut)</span>
+        }
+        else if (p.Expiree)
+        {
+            <p class="motif-refus">Cette proposition a expiré : redemandez-la à l'assistant.</p>
+        }
+        else if (_succes is null)
+        {
+            <div class="ligne">
+                <button class="btn btn-principal" disabled="@_occupe" @onclick="Confirmer">Confirmer</button>
+                <a class="btn btn-contour" href="assistant">Annuler</a>
+            </div>
+        }
+    </article>
+    <p style="margin-top:1rem"><a href="mes-emprunts">Voir mes emprunts</a> · <a href="reservations">Voir mes réservations</a></p>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private PropositionDto? _proposition;
+    private string? _erreur, _succes;
+    private bool _occupe;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var r = await Api.GetAsync<PropositionDto>($"api/agent/propositions/{Id}");
+        _proposition = r.Valeur;
+        _erreur = r.Erreur;
+    }
+
+    private async Task Confirmer()
+    {
+        _occupe = true;
+        var r = await Api.PostAsync<PropositionResultatDto>($"api/agent/propositions/{Id}/confirmer");
+        if (r.Ok) _succes = r.Valeur!.Message;
+        else _erreur = r.Erreur;
+        _occupe = false;
+    }
+
+    private static string Titre(string action) => action switch
+    {
+        "reservation" => "Réservation d'un livre",
+        "emprunt.en_ligne" => "Emprunt en ligne",
+        "reservation.annulation" => "Annulation d'une réservation",
+        _ => action,
+    };
+}

@@ -1,0 +1,40 @@
+@page "/gestion/adherents"
+@attribute [Authorize(Roles = Roles.Gestion)]
+@inject ApiClient Api
+
+<PageTitle>Adhérents — MediaLib</PageTitle>
+<h1>Adhérents</h1>
+<input type="search" placeholder="Rechercher un nom ou un e-mail…" style="max-width:360px" @bind="_q" @bind:after="Charger" aria-label="Rechercher un adhérent" />
+<Message Erreur="@_erreur" />
+<div class="defilement" style="margin-top:.8rem">
+    <table class="registre">
+        <thead><tr><th>Adhérent</th><th>Téléphone</th><th>Canal</th><th>Emprunts</th><th>Retards</th><th>Réservations</th></tr></thead>
+        <tbody>
+            @foreach (var a in _liste ?? [])
+            {
+                <tr>
+                    <td><a href="gestion/adherents/@a.Id"><strong>@a.NomComplet</strong></a><br /><span class="discret">@a.Email</span></td>
+                    <td>@(a.Telephone ?? "—") @if (a.TelephoneVerifie) { <span class="badge badge-olive">vérifié</span> }</td>
+                    <td><CanalPastille Canal="a.CanalPrefere" /></td>
+                    <td>@a.EmpruntsEnCours</td>
+                    <td>@if (a.Retards > 0) { <span class="badge badge-terracotta">@a.Retards</span> } else { <span>0</span> }</td>
+                    <td>@a.ReservationsActives</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private List<AdherentDto>? _liste;
+    private string? _q, _erreur;
+
+    protected override Task OnInitializedAsync() => Charger();
+
+    private async Task Charger()
+    {
+        var r = await Api.GetAsync<List<AdherentDto>>("api/gestion/adherents" + (string.IsNullOrWhiteSpace(_q) ? "" : $"?q={Uri.EscapeDataString(_q)}"));
+        _liste = r.Valeur ?? [];
+        _erreur = r.Erreur;
+    }
+}

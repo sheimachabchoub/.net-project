@@ -5,6 +5,7 @@ using System.Text;
 using MediaLib.Api.Configuration;
 using MediaLib.Api.Data;
 using MediaLib.Api.Domain;
+using MediaLib.Api.Infrastructure;
 using MediaLib.Api.Services;
 using MediaLib.Shared;
 using Microsoft.AspNetCore.Identity;
@@ -37,7 +38,7 @@ public class AuthService(
     UserManager<Utilisateur> users,
     MediaLibDbContext db,
     IOptions<JwtOptions> jwt,
-    TimeProvider horloge,
+    HorlogeAuthentification horloge,
     ILogger<AuthService> logger)
 {
     public static SymmetricSecurityKey Cle(JwtOptions o) => new(Encoding.UTF8.GetBytes(o.Cle));

@@ -27,6 +27,57 @@ public class ApiClient(HttpClient http, MediaLibAuthStateProvider auth, Navigati
 
     public Task<Resultat<bool>> DeleteAsync(string url) => EnvoyerAsync<bool>(HttpMethod.Delete, url, null);
 
+    public Task<Resultat<T>> SupprimerAsync<T>(string url) => EnvoyerAsync<T>(HttpMethod.Delete, url, null);
+
+    /// <summary>
+    /// Appel en flux NDJSON (une ligne JSON par événement) : chaque événement est passé à <paramref name="surEvenement"/>
+    /// dès qu'il arrive, pour un affichage progressif.
+    /// </summary>
+    public async Task<string?> PostFluxAsync(string url, object corps, Func<EvenementFlux, Task> surEvenement)
+    {
+        try
+        {
+            var jeton = await auth.JetonValideAsync();
+            var reponse = await EnvoyerFluxAsync(url, corps, jeton);
+            if (reponse.StatusCode == HttpStatusCode.Unauthorized && jeton is not null)
+            {
+                reponse.Dispose();
+                jeton = await auth.JetonValideAsync(forcerRafraichissement: true);
+                if (jeton is null)
+                {
+                    await auth.DeconnecterAsync(expiree: true);
+                    RedirigerVersConnexion();
+                    return "Votre session a expiré. Reconnectez-vous.";
+                }
+                reponse = await EnvoyerFluxAsync(url, corps, jeton);
+            }
+            using (reponse)
+            {
+                if (!reponse.IsSuccessStatusCode) return await LireErreurAsync(reponse);
+                using var flux = await reponse.Content.ReadAsStreamAsync();
+                using var lecteur = new StreamReader(flux);
+                while (await lecteur.ReadLineAsync() is { } ligne)
+                {
+                    if (string.IsNullOrWhiteSpace(ligne)) continue;
+                    var evenement = JsonSerializer.Deserialize<EvenementFlux>(ligne, MediaLibJson.Options);
+                    if (evenement is not null) await surEvenement(evenement);
+                }
+                return null;
+            }
+        }
+        catch (HttpRequestException e)
+        {
+            return "L'API MediaLib est injoignable : " + e.Message;
+        }
+    }
+
+    private async Task<HttpResponseMessage> EnvoyerFluxAsync(string url, object corps, string? jeton)
+    {
+        var requete = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(corps, corps.GetType(), options: MediaLibJson.Options) };
+        if (jeton is not null) requete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jeton);
+        return await http.SendAsync(requete, HttpCompletionOption.ResponseHeadersRead);
+    }
+
     private async Task<Resultat<T>> EnvoyerAsync<T>(HttpMethod methode, string url, object? corps)
     {
         try

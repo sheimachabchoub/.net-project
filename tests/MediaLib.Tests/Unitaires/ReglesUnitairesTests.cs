@@ -200,7 +200,7 @@ public class LimiteurAgentTests
     public void Limite_par_demandeur_et_plafond_quotidien()
     {
         var horloge = new FakeTimeProvider(new DateTimeOffset(2026, 11, 24, 8, 0, 0, TimeSpan.Zero));
-        var limiteur = new LimiteurAgent(horloge, Options.Create(new AgentOptions { MessagesParMinute = 2, PlafondQuotidien = 3 }));
+        var limiteur = new LimiteurAgent(horloge, Options.Create(new AgentOptions { MessagesParFenetre = 2, FenetreMinutes = 1, PlafondQuotidien = 3 }));
 
         Assert.True(limiteur.AccepterMessage("a"));
         Assert.True(limiteur.AccepterMessage("a"));

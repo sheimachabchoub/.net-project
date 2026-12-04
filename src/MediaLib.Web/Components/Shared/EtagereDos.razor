@@ -1,0 +1,18 @@
+@* Étagère : chaque livre est un dos coloré selon sa catégorie ; il sort de l'étagère au survol ou au clavier (focus). *@
+<nav class="etagere-dos" aria-label="Étagère de livres">
+    @foreach (var l in Livres)
+    {
+        <a class="dos" href="livres/@l.Id" title="@l.Titre — @l.AuteurNom" style="background:@Couleur(l.CategorieId);height:@Hauteur(l.Id)px">@l.Titre</a>
+    }
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LivreDto> Livres { get; set; } = [];
+
+    private static readonly string[] Couleurs = ["#4A3428", "#24352D", "#8C4E3B", "#5A6447", "#6B4C3B", "#3A5244"];
+
+    private static string Couleur(int categorieId) => Couleurs[Math.Abs(categorieId) % Couleurs.Length];
+
+    // Hauteurs variées mais stables pour un rendu naturel.
+    private static int Hauteur(int id) => 150 + (id * 37 % 45);
+}

@@ -29,6 +29,19 @@
     </section>
     <section>
         <h2>Journal des décisions</h2>
+        <div class="filtres">
+            <div><label for="f-statut">Statut</label>
+                <select id="f-statut" @bind="_filtreStatut" @bind:after="Charger">
+                    <option value="">Tous</option>
+                    @foreach (var s in Enum.GetValues<StatutDecision>()) { <option value="@s">@Libelles.Decision(s)</option> }
+                </select></div>
+            <div><label for="f-action">Action</label>
+                <select id="f-action" @bind="_filtreAction" @bind:after="Charger">
+                    <option value="">Toutes</option>
+                    @foreach (var a in Actions) { <option value="@a">@CarteValidation.Titre(a)</option> }
+                </select></div>
+            <div><label for="f-decl">Déclencheur</label><input id="f-decl" type="search" @bind="_filtreDeclencheur" @bind:after="Charger" placeholder="ex. WhatsApp" /></div>
+        </div>
         <div class="defilement">
             <table class="registre">
                 <thead><tr><th>Date</th><th>Déclencheur</th><th>Action proposée / retenue</th><th>Statut</th><th>Outils &amp; sources</th></tr></thead>
@@ -36,7 +49,7 @@
                     @foreach (var d in _journal ?? [])
                     {
                         <tr>
-                            <td>@d.CreeLe.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                            <td><a href="gestion/decisions/@d.Id">n°@d.Id</a><br />@d.CreeLe.ToLocalTime().ToString("dd/MM HH:mm")</td>
                             <td>@d.Declencheur<br /><span class="discret">@d.Demandeur</span></td>
                             <td>@CarteValidation.Titre(d.ActionProposee)<br /><span class="discret">@d.ActionRetenue · @d.Classement</span><br /><span class="discret">@d.Motif</span></td>
                             <td>@Libelles.Decision(d.Statut)@if (d.Validateur is not null) { <br /><span class="discret">par @d.Validateur</span> }</td>
@@ -51,6 +64,15 @@
 
 @code {
     private List<DecisionDto>? _attente, _escalades, _journal;
+    private string _filtreStatut = "", _filtreAction = "";
+    private string? _filtreDeclencheur;
+
+    private static readonly string[] Actions =
+    [
+        "reponse.conversation", "prolongation", "reservation", "emprunt.en_ligne", "reservation.annulation", "escalade",
+        "relance.rappel_avant_echeance", "relance.retard_j1", "relance.retard_j7", "relance.manuelle", "notification.reservation",
+        "liaison.whatsapp", "consentement.revoque", "resume.quotidien", "purge.messages",
+    ];
     private string? _erreur, _succes;
 
     protected override Task OnInitializedAsync() => Charger();
@@ -61,7 +83,8 @@
         _attente = a.Valeur ?? [];
         _erreur = a.Erreur;
         _escalades = ((await Api.GetAsync<List<DecisionDto>>("api/decisions?statut=Escaladee&limite=20")).Valeur ?? []);
-        _journal = (await Api.GetAsync<List<DecisionDto>>("api/decisions?limite=60")).Valeur ?? [];
+        var filtre = $"api/decisions?limite=80&statut={_filtreStatut}&action={Uri.EscapeDataString(_filtreAction)}&declencheur={Uri.EscapeDataString(_filtreDeclencheur ?? "")}";
+        _journal = (await Api.GetAsync<List<DecisionDto>>(filtre)).Valeur ?? [];
     }
 
     private async Task Valider((DecisionDto Decision, bool Approuve, string? Commentaire) v)

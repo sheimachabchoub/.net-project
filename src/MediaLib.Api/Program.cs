@@ -16,7 +16,9 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 
-var builder = WebApplication.CreateBuilder(args);
+// Commandes de démonstration : « dotnet run --project src/MediaLib.Api -- demo:date 2026-12-24 » (voir CommandesConsole).
+var commande = CommandesConsole.EstCommande(args) ? args[0] : null;
+var builder = WebApplication.CreateBuilder(commande is null ? args : []);
 var services = builder.Services;
 var config = builder.Configuration;
 
@@ -46,7 +48,19 @@ services.AddIdentityCore<Utilisateur>(o =>
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<MediaLibDbContext>()
     .AddErrorDescriber<DescripteurErreursFr>();
-services.AddSingleton(TimeProvider.System);
+// Horloge de l'application : horloge de démo (date décalable) si activée, sinon l'heure réelle.
+// L'authentification garde toujours l'heure réelle (sinon les JWT seraient refusés après un décalage).
+if (config.GetValue("Demo:HorlogeActive", builder.Environment.IsDevelopment()))
+{
+    var horlogeDemo = new HorlogeDemo(Path.Combine(builder.Environment.ContentRootPath, config["Demo:Fichier"] ?? "horloge-demo.json"));
+    services.AddSingleton(horlogeDemo);
+    services.AddSingleton<TimeProvider>(horlogeDemo);
+}
+else
+{
+    services.AddSingleton(TimeProvider.System);
+}
+services.AddSingleton(new HorlogeAuthentification(TimeProvider.System));
 
 // ------------------------------------------------------------------ JWT
 services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
@@ -54,6 +68,7 @@ services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
     .Configure<IOptions<JwtOptions>>((o, jwt) =>
     {
         o.MapInboundClaims = false;
+        o.TimeProvider = TimeProvider.System;
         o.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -104,6 +119,8 @@ services.AddScoped<IObservateurRetour>(sp => sp.GetRequiredService<RelanceServic
 services.AddScoped<DemandesAdherent>();
 services.AddScoped<ValidationDecisions>();
 services.AddScoped<TraitementPlanifie>();
+services.AddScoped<ResumeSituation>();
+services.AddScoped<PurgeMessages>();
 services.AddScoped<AuthService>();
 services.AddScoped<Seed>();
 
@@ -122,6 +139,9 @@ services.AddScoped<ServiceCommunication>();
 services.AddScoped<LiaisonWhatsApp>();
 services.AddSingleton<AnalyseurWebhookWhatsApp>();
 services.AddScoped<TraitementMessageEntrant>();
+services.AddSingleton<FileEvenementsWhatsApp>();
+services.AddScoped<ProcesseurWebhookWhatsApp>();
+services.AddHostedService<ConsommateurFileWhatsApp>();
 
 // Agent IA
 services.AddSingleton<LimiteurAgent>();
@@ -131,8 +151,9 @@ services.AddScoped<OutilsAgent>();
 services.AddScoped<MoteurSimule>();
 services.AddScoped<MoteurClaude>();
 services.AddScoped<BibliothecaireIA>();
+services.AddHttpClient("anthropic");
 
-services.AddHostedService<PlanificateurRelances>();
+services.AddHostedService<Planificateur>();
 
 // ------------------------------------------------------------------ API, erreurs, OpenAPI
 services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -150,6 +171,13 @@ if (config.GetValue("Base:InitialiserAuDemarrage", true))
     await scope.ServiceProvider.GetRequiredService<Seed>().ExecuterAsync(config.GetValue("Base:EmpruntsDemo", true));
 }
 
+if (commande is not null)
+{
+    Environment.ExitCode = await CommandesConsole.ExecuterAsync(app, commande, args[1..]);
+    return;
+}
+
+app.UseEnTetesSecurite();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRateLimiter();
