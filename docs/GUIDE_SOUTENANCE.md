@@ -1,4 +1,4 @@
-# Guide de soutenance — MediaLib « Bibliothèque Vivante »
+# Guide de soutenance — MediaLib 2 « Bibliothèque Vivante »
 
 > Ce guide décrit **exactement ce qui est dans le code**. Les noms de fichiers sont cliquables dans l'IDE.
 > Règle d'or à l'oral : **raconte le flux**, ne lis pas le code. « Quand je clique ici, le composant Blazor appelle tel service de l'API, qui vérifie telle règle en base… »

@@ -1,4 +1,6 @@
-# MediaLib — Bibliothèque Vivante
+# MediaLib 2 — Bibliothèque Vivante
+
+**Version 2.0.0** (décembre 2026) · .NET 10 · ASP.NET Core · Blazor · EF Core · Identity / JWT · 129 tests · [Historique des versions](CHANGELOG.md)
 
 Application de gestion de bibliothèque en **.NET 10** : catalogue, emprunts, réservations, comptes et rôles,
 **agent bibliothécaire IA** qui répond en citant le règlement (**RAG**), **rappels automatiques** par e-mail ou **WhatsApp**,
@@ -6,6 +8,22 @@ et **validation humaine** des actions sensibles.
 
 Mini-projet du cours ASP.NET Core / EF Core / Identity / Web API / JWT / Blazor. C'est le port fonctionnel, réécrit
 entièrement en C#, d'un projet de bibliothèque initialement réalisé en Symfony.
+
+## Nouveautés de la version 2
+
+La version 2 reprend **toutes** les fonctionnalités du projet Symfony d'origine, sans toucher aux règles du professeur :
+
+- **Horloge de démo** : on décale la date pour montrer en direct les rappels J-2, J+1 et J+7 (bandeau jaune) ;
+- **tâches à heures fixes** : détection à 9 h, résumé à 8 h 30, relances réessayées avec une attente croissante, purge après 12 mois ;
+- **emprunt en ligne** avec le motif de refus sous le bouton grisé (dont « Rendez d'abord vos livres en retard »), prêt au comptoir ;
+- **agent à 12 outils** : il prépare emprunts, réservations et annulations, que l'adhérent confirme ; réponse au fil de l'eau ;
+  boutons vers les seuls livres cités ;
+- **WhatsApp** : webhook mis en file, canaux simulés en transport réel ;
+- **espace bibliothécaire** : tableau de bord, adhérents, files de réservation, détail des décisions, éditeurs ;
+- **sécurité** : en-têtes et CSP ; **commandes de démo** ; matrice de **traçabilité** ; **129 tests**.
+
+Détail complet dans [CHANGELOG.md](CHANGELOG.md). Pour passer de la version 1 à la version 2, il suffit de relancer l'API :
+la migration `PortageSymfony` s'applique toute seule et ajoute les éditeurs de démonstration.
 
 ---
 

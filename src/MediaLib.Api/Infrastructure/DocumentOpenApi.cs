@@ -10,8 +10,8 @@ public sealed class DocumentOpenApi : IOpenApiDocumentTransformer
     {
         document.Info = new OpenApiInfo
         {
-            Title = "MediaLib API",
-            Version = "v1",
+            Title = "MediaLib API — version 2",
+            Version = typeof(DocumentOpenApi).Assembly.GetName().Version?.ToString(3) ?? "2.0.0",
             Description = "API de la médiathèque MediaLib : catalogue, emprunts, réservations, agent IA, RAG, WhatsApp, relances et décisions. "
                           + "Authentifiez-vous avec POST /api/auth/connexion puis utilisez l'access token (Bearer).",
         };
